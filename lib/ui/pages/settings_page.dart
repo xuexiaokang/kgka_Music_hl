@@ -83,8 +83,8 @@ class SettingsPage extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  '自动：逐首测量实际响度，只把偏轻的歌补上来，正常/偏响的歌保持原样'
-                  '（不减增益；需录音权限，仅读混音不采麦克风）。'
+                  '自动：按音源整曲响度逐首调整，偏轻的歌补上来，偏响的歌最多减 3dB'
+                  '（避免热门歌变小声；需录音权限，仅读混音不采麦克风）。'
                   '固定：所有歌曲统一加固定 dB，无需权限。',
                   style: Theme.of(sheetContext).textTheme.bodyMedium,
                 ),
@@ -92,7 +92,7 @@ class SettingsPage extends StatelessWidget {
                 ListTile(
                   leading: const Icon(Icons.auto_awesome_rounded),
                   title: const Text('自动适配（推荐）'),
-                  subtitle: const Text('偏轻的歌自动补增益，正常音量的歌不动'),
+                  subtitle: const Text('偏轻的歌自动补增益，偏响的歌最多减 3dB'),
                   trailing: player.volumeGainMode == VolumeGainMode.auto
                       ? Icon(
                           Icons.check_rounded,
@@ -152,7 +152,7 @@ class SettingsPage extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  '把每首歌都调到接近该响度：偏轻的歌补增益，偏响的歌减增益（最大 -24dB）。'
+                  '把偏轻的歌补到接近该响度；偏响的歌最多减 3dB，避免热门歌变小声。'
                   '轻柔（-16）整体更安静、动态保留更多；标准（-12）按实车听感对齐网易云；'
                   '响亮（-8）最响，多数歌曲峰值会触及限幅，建议只在高速等嘈杂场景使用。',
                   style: Theme.of(sheetContext).textTheme.bodyMedium,
@@ -572,7 +572,7 @@ class SettingsPage extends StatelessWidget {
                       icon: Icons.volume_up_rounded,
                       iconColor: colorScheme.primary,
                       title: '音量均衡',
-                      subtitle: '所有歌曲统一到同一响度，切换不再忽大忽小',
+                      subtitle: '偏轻的歌补上来、偏响的歌最多减 3dB，切换更平稳',
                       value: player.volumeNormalizationEnabled,
                       onChanged: (value) async {
                         final ok =
@@ -590,7 +590,7 @@ class SettingsPage extends StatelessWidget {
                         iconColor: colorScheme.primary,
                         title: '音量增益策略',
                         subtitle: player.volumeGainMode == VolumeGainMode.auto
-                            ? '自动适配 · 按整曲响度增减，所有歌同一响度'
+                            ? '自动适配 · 按整曲响度补轻歌、轻压响歌（最多 3dB）'
                             : '固定增益 · ${_gainLabel(player.volumeGainDb)}',
                         onTap: () => _selectVolumeGainMode(context, player),
                       ),
@@ -602,7 +602,7 @@ class SettingsPage extends StatelessWidget {
                           title: '目标响度',
                           subtitle:
                               '${player.autoLoudnessLevel.label} · ${player.autoLoudnessLevel.targetRmsDb.toStringAsFixed(0)} dBFS'
-                              '（所有歌统一到该响度，数值越大越响）',
+                              '（轻歌补到该响度、响歌最多减 3dB，数值越大越响）',
                           onTap: () => _selectAutoLoudness(context, player),
                         ),
                         _AgcLiveTile(player: player, iconColor: colorScheme.primary),

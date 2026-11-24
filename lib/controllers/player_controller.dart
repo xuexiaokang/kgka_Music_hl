@@ -331,9 +331,12 @@ class PlayerController extends ChangeNotifier {
   /// auto 模式增益上限，必须与原生 `AGC_AUTO_MAX_GAIN_DB` 保持一致。
   static const _agcAutoMaxGainDb = 15.0;
 
-  /// auto 模式预置增益的下限（允许衰减），必须与原生 `AGC_PRESET_MIN_GAIN_DB`
-  /// 保持一致。偏响的歌靠负增益压到目标响度，做到所有歌同一响度。
-  static const _agcPresetMinGainDb = 24.0;
+  /// auto 模式预置增益的最大衰减量（正值），必须与原生 `AGC_PRESET_MIN_GAIN_DB`
+  /// 的绝对值保持一致。2026-11-24 由 24 收紧到 3：曲库 143 首样本在标准档（-12）
+  /// 下 70% 需衰减、中位 2.4dB、最大 7.1dB，热门歌（volume≈-8）衰减 4dB 左右，
+  /// 听感上「热门歌变小声」反馈差。限制到 3dB 后仅最响的少数歌触顶，
+  /// 保留歌间响度大致一致，又不明显压低热门歌。
+  static const _agcPresetMinGainDb = 3.0;
 
   /// 无整曲响度元数据时使用的先验电平（dBFS）。
   ///
@@ -3694,8 +3697,9 @@ class PlayerController extends ChangeNotifier {
     );
   }
 
-  /// 按整曲响度算预置增益：双向归一化 [−24,+15]，上限/下限与原生一致。
-  /// 偏轻的歌补上来、偏响的歌压下去，所有歌都落在同一个目标响度上。
+  /// 按整曲响度算预置增益：上限 +15、下限 −3（2026-11-24 收紧，见常量注释）。
+  /// 偏轻的歌补上来、偏响的歌最多压 3dB——不再强行把所有歌压到同一响度，
+  /// 避免热门歌被削小声。无元数据仍按曲库先验反推并锁定。
   ///
   /// 无元数据（本地文件、缓存播放、音源返回哨兵值 0 的新歌）时改用曲库
   /// 统计先验 [_fallbackSongVolumeDb] 反推一个中性增益并直接锁定：开场

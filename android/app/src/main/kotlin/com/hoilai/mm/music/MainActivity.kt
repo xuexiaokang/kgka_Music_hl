@@ -62,9 +62,10 @@ class MainActivity : AudioServiceActivity() {
     //    开场 4.8 秒 P80 测定（续一~续五）自续六起被整曲元数据预置取代，续十二
     //    彻底删除：长低音前奏会因开场样本误判打满 +15dB（《是否我真的一无所有》
     //    开场 P80=-40.96dBFS、整曲 volume=-11.8dBFS，两者差 15dB）。
-    // 1) 双向归一化：gain 可以为正（补轻歌）也可以为负（压响歌），范围
-    //    [-24,+15]dB，所有歌落在同一目标响度。负增益只靠 MBC 透明增益级
-    //    postGain 实现，无压缩、无音染；+15 上限留峰值余量，由 limiter(-1dBFS) 兜住。
+    // 1) 响度调整：gain 可以为正（补轻歌）也可以为负（压响歌），范围
+    //    [-3,+15]dB（2026-11-24 负增益由 -24 收紧到 -3，避免热门歌变小声）。
+    //    负增益只靠 MBC 透明增益级 postGain 实现，无压缩、无音染；
+    //    +15 上限留峰值余量，由 limiter(-1dBFS) 兜住。
     // 2) 开环前馈：实测 Visualizer 读数不包含 postGain，闭环「gain += error」
     //    积分律不成立，增益不跟随瞬时电平。
     // 3) Visualizer 常驻但只做两件事：UI 瞬时电平展示 + 整曲 RMS 累积
@@ -121,10 +122,12 @@ class MainActivity : AudioServiceActivity() {
         // （续九后的新三档为 -16/-12/-8，仍在 [-40,-3] 内，不会被此处截断。）
         private const val AGC_MIN_TARGET_DBFS = -40.0f
         private const val AGC_MAX_TARGET_DBFS = -3.0f
-        // 预置增益（双向归一化）的下限：volume 比目标响度高多少就衰减多少。
-        // -24dB 覆盖实测最响的歌（volume=-4.7dBFS 配轻柔档 -16 → -11.3dB）并留余量。
+        // 预置增益的下限（最大衰减量）。2026-11-24 由 -24 收紧到 -3：
+        // 标准档(-12)下曲库 70% 的歌需衰减、最大 7.1dB，热门歌(volume≈-8)衰减约 4dB，
+        // 用户反馈「热门歌全部变小声」。限到 -3dB 后只有最响的少数歌触顶，
+        // 保留歌间响度大致一致又不明显压低热门歌。必须与 Dart 的 _agcPresetMinGainDb 同步。
         // 负增益靠 postGain 直接衰减，不引入压缩，也不会削波。
-        private const val AGC_PRESET_MIN_GAIN_DB = -24.0f
+        private const val AGC_PRESET_MIN_GAIN_DB = -3.0f
 
         // 单 band MBC 的最高处理频率取设备输出采样率的 Nyquist：既保证全频通过，
         // 也确保落在 native 层允许的合法范围内（传远超 Nyquist 的固定大值可能被拒绝，
@@ -1295,9 +1298,9 @@ class MainActivity : AudioServiceActivity() {
 
     /// 按整曲响度直接预置增益并锁定（续六起取代开场测定，续十二删除测定）。
     ///
-    /// 双向归一化：gain = target - volume，可以为正（补轻歌）也可以为负（压响歌），
-    /// 下限 AGC_PRESET_MIN_GAIN_DB=-24。这样每首歌的输出响度都等于目标响度，
-    /// 切歌不再出现「这首突然大/小一截」——与网易云的听感一致。
+    /// 增益：gain = target - volume，正增益补轻歌；负增益压响歌但最多 -3dB
+    /// （AGC_PRESET_MIN_GAIN_DB，2026-11-24 收紧，避免热门歌被削小声）。
+    /// 无元数据时上层按曲库先验反推；切歌响度大致一致但不强求逐首严格相等。
     private fun applyPresetGain(presetGainDb: Float): Float {
         val preset = presetGainDb.coerceIn(AGC_PRESET_MIN_GAIN_DB, AGC_AUTO_MAX_GAIN_DB)
         resetAgcGainState()
