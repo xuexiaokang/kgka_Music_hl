@@ -4456,9 +4456,11 @@ class PlayerController extends ChangeNotifier {
   /// 在恢复队列后加载并准备播放当前歌曲（默认不自动播放，仅预加载）。
   ///
   /// [autoPlay] 为 true 时（“恢复上次播放列表”开机模式）加载完成后立即播放。
+  /// [fromStart] 为 true 时丢弃磁盘保存的上次进度，从头开始；启动自动播放走此路径。
   Future<void> prepareRestoredSong({
     bool autoPlay = false,
     Song? expectedSong,
+    bool fromStart = false,
   }) async {
     final song = expectedSong ?? currentSong;
     if (song == null ||
@@ -4477,7 +4479,14 @@ class PlayerController extends ChangeNotifier {
 
     // 在加载前保存恢复的进度（loadSong 会重置 position 为 0）。
     // 优先用磁盘上待应用的进度，其次才是内存中的 position。
-    final restoredPosition = _resumePosition ?? position;
+    // 启动自动播放要求从头开始：清掉待恢复进度并把 UI 进度一并归零，
+    // 否则进度条先显示上次位置、随后又跳回 0（或反向跳变）。
+    if (fromStart) {
+      _resumePosition = null;
+      position = Duration.zero;
+      positionNotifier.value = Duration.zero;
+    }
+    final restoredPosition = fromStart ? Duration.zero : (_resumePosition ?? position);
 
     isPreparing = true;
     notifyListeners();

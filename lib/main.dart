@@ -176,6 +176,7 @@ class _KaMusicAppState extends State<KaMusicApp> with WidgetsBindingObserver {
         unawaited(
           _player.prepareRestoredSong(
             autoPlay: true,
+            fromStart: true,
             expectedSong: restoredSong,
           ),
         );
@@ -192,6 +193,7 @@ class _KaMusicAppState extends State<KaMusicApp> with WidgetsBindingObserver {
           unawaited(
             _player.prepareRestoredSong(
               autoPlay: true,
+              fromStart: true,
               expectedSong: serverRestoredSong,
             ),
           );

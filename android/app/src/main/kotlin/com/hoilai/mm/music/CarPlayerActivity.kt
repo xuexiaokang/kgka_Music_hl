@@ -633,8 +633,8 @@ class CarPlayerActivity : Activity() {
         }
         infoTitle = marqueeText(21f, 0xF2FFFFFF.toInt(), true)
         infoSub = TextView(this).apply {
-            setTextColor(0x9AFFFFFF.toInt())
-            textSize = 12f
+            setTextColor(0xB3FFFFFF.toInt())
+            textSize = 16f
             maxLines = 1
             isSingleLine = true
             ellipsize = android.text.TextUtils.TruncateAt.END
