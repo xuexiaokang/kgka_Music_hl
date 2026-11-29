@@ -1470,3 +1470,19 @@ flutter analyze --no-fatal-infos --no-fatal-warnings
 
 注：三个分支 `--merged master` 均为 false（历史重写导致 SHA 断链），但 tree diff 中的
 「大量删除」是 master 后来新增文件在旧快照上不存在所致，非独有功能丢失。
+
+---
+
+**2026-11-29 续七十二（发版）：新建 v2026.11.29+20289，收口续六十九~续七十一及车机切换优化**
+
+- 触发：用户「发版」。策略同续六十八 = **新建 v2026.11.29+20289，保留线上 v2026.11.23 / v2026.11.22 旧 Release**。
+- 本版含已提交但未发的 `fa13bdf`（负增益上限 -24→-3dB）、`860356b`（车机作者字号放大 / 启动自动播放从头）以及本轮新提交：
+  - `3e7204a` perf(car)：去车机切换滑动动画 / 消黑白闪 / 进入 100ms 淡入 / 歌词整像素脏检查；
+  - `69b7651` feat(audio)：响度三档 -16/-12/-8 → -14/-10/-6（标准档对齐酷我）；
+  - `88c5b00` feat(car)：磁带封面取中上 / 播放缓存上限 300→150MB / 更新日志；
+  - `40c648a` release：版本号 `2026.11.23+20288` → `2026.11.29+20289`（`app_config.dart` 同步）。
+- 流程（§6 本地构建 + 手动发布）：先 `git push origin master`（`bb45698..40c648a`，先 push 再打 tag）→ 本地 `flutter build apk --release`（约 113s，exit 0；首次后台任务因管道捕获误判 failed、实为未完成，重跑取到新包）→ `git checkout -- pubspec.lock` 还原镜像 URL → Git Data API 建 annotated tag object `ee74279`（纯中文 message）→ `POST /git/refs` 建 `refs/tags/v2026.11.29` → `POST /releases`（id `462095669`，名称 `v2026.11.29+20289 · 车机切换优化与响度抬升`，正文 1526 字符取自 update.md v2026.11.29 段，`make_latest` 传字符串 `"true"`）→ `uploads.github.com` 上传资产 `jiujiu-music-2026.11.29-20289.apk`。
+- APK 实证：32,147,051 B / md5 `d2ddfbc88e4bd843c0c3d4ad244dbdf3` / sha256 `a72f5932c2efc2ad7733fb3e6114d7b5c63876f8e30670c2adf44de30fceabbd`；`aapt dump badging` = versionCode **20289** / versionName **2026.11.29**；`apksigner verify --print-certs` 正式证书 SHA-256 `76a87e47…c750`（与历史一致，可覆盖安装）；GitHub 资产 `digest` 与本地 sha256 完全一致。
+- 线上验证：`GET /releases` = **3 个**（454421392 / 455047902 / 462095669，旧版保留）；`GET /releases/latest` = `v2026.11.29` ✅；`GET /git/ref/tags/v2026.11.29` = annotated object `ee74279`（type=tag）指向 commit `40c648a`；`master` 本地与 origin 均为 `40c648a`。
+- 坑复用：① 后台构建任务若用 `Tee-Object | Select-Object -Last N` 组合，长日志可能因管道捕获误报 `Status: failed` 且 APK 未更新——改用纯 `> log 2>&1` 重定向重跑即可；② 其余同续六十八（`make_latest` 字符串、正文用 UTF-8 文件、cmd //c 前不加 MSYS_NO_PATHCONV）。
+- 状态：**已发版（本地 `40c648a` = origin/master = 远端 tag `v2026.11.29` = latest Release）**。未跟踪的调试截图未入库。
