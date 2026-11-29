@@ -97,6 +97,8 @@ class CarLyricView @JvmOverloads constructor(
     // ---- 运行时布局缓存（按当前激活行字号会变，故脏标记重排）----
     private var activeIndex = -1
     private var currentMs = 0L
+    // 逐字高亮上次绘制的整像素宽度：未变则不 invalidate（避免亚像素抖动触发无谓重绘）
+    private var lastHighlightPx = Int.MIN_VALUE
     private var lineTop: IntArray = IntArray(0)   // 每行内容顶部相对内容起点
     private var lineHeight: IntArray = IntArray(0)
     private var contentHeight = 0
@@ -289,12 +291,15 @@ class CarLyricView @JvmOverloads constructor(
         }
         activeIndex = -1
         lastScrolledActive = -2
+        lastHighlightPx = Int.MIN_VALUE
         invalidateLayout()
         invalidate()
     }
 
     fun setProgress(ms: Long) {
         if (texts.isEmpty()) return
+        // 缓冲/暂停时上游锚点冻结：ms 不变则逐字高亮也不会变，整次重绘都是无谓的。
+        if (currentMs == ms && lastHighlightPx != Int.MIN_VALUE) return
         currentMs = ms
         val idx = findActiveIndex(ms)
         if (idx != activeIndex) {
@@ -302,9 +307,15 @@ class CarLyricView @JvmOverloads constructor(
             invalidateLayout()
             scrollToActive(smooth = lastScrolledActive in 0 until texts.size)
             lastScrolledActive = idx
+            lastHighlightPx = Int.MIN_VALUE
         }
+        if (activeIndex !in texts.indices) return
+        // 逐字高亮按整像素变化才重绘：进度推进不足 1px 时画面完全一样，不必栅格化。
+        val hl = highlightX(texts[activeIndex], activeIndex).toInt()
+        if (hl == lastHighlightPx) return
+        lastHighlightPx = hl
         // 只刷当前行那一小条脏矩形（HWUI 局部栅格化）
-        val band = bandRect(idx)
+        val band = bandRect(activeIndex)
         if (band != null) invalidate(band) else invalidate()
     }
 

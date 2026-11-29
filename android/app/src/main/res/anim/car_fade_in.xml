@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 车机全屏进出：单层透明度淡入。系统窗口动画，只动 alpha，不触发 Flutter 重绘。 -->
+<alpha xmlns:android="http://schemas.android.com/apk/res/android"
+    android:fromAlpha="0.0"
+    android:toAlpha="1.0"
+    android:duration="100"
+    android:interpolator="@android:interpolator/linear" />

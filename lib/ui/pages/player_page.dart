@@ -388,7 +388,14 @@ class _PlayerBodyState extends State<_PlayerBody> {
           setState(() => _carHandoff = CarPlayerService.instance.isActive);
         });
       }
-      return const Scaffold(backgroundColor: Colors.black, body: SizedBox.shrink());
+      // 车机下这层只是「拉起原生页前的短暂宿主」（约 300ms）。原先返回纯黑
+      // Scaffold，点击后先绘制黑底、postFrameCallback 才启动原生页，中间露黑屏。
+      // 换成接近原生车机背景的暗色（保持 const 最简构造，避免额外布局开销），
+      // 过渡期看到的是车机底色而不是黑屏。关闭动画已在 app_shell 车机分支跳过。
+      return const Scaffold(
+        backgroundColor: Color(0xFF0E1B19),
+        body: SizedBox.shrink(),
+      );
     }
 
     return StatusBarOverlay(

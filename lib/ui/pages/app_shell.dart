@@ -79,9 +79,25 @@ class _AppShellState extends State<AppShell>
     super.dispose();
   }
 
+  /// 是否处于「车机横屏全屏」场景：此时 Flutter 播放页只是隐形宿主，
+  /// 原生 CarPlayerActivity 立刻覆盖上来，SlideTransition 动画完全看不见，白耗资源。
+  bool _isCarFullscreenLayout() {
+    if (!mounted) return false;
+    final size = MediaQuery.sizeOf(context);
+    return size.width > size.height && widget.theme.carModeEnabled;
+  }
+
   void _openPlayer() {
-    setState(() => _playerVisible = true);
-    _playerController.forward(from: 0);
+    if (_isCarFullscreenLayout()) {
+      // 车机：原生页马上盖住，直接把覆盖层置为终态（无动画）。
+      // 必须先置终态再 setState，否则首帧 SlideTransition 还停在 begin=Offset(1,0)
+      // （播放页在屏幕外），露出一帧空白；置好终态再挂载，第一帧就是完整播放页。
+      _playerController.value = 1.0;
+      setState(() => _playerVisible = true);
+    } else {
+      setState(() => _playerVisible = true);
+      _playerController.forward(from: 0);
+    }
   }
 
   /// 「启动即进全屏播放」：进入主界面后若开关已开且当前有歌，自动打开全屏播放页
@@ -115,6 +131,13 @@ class _AppShellState extends State<AppShell>
   }
 
   void _closePlayer() {
+    if (_isCarFullscreenLayout()) {
+      // 车机：原生页已 finish（瞬切），Flutter 覆盖层直接隐藏，
+      // 不跑 300ms SlideTransition reverse——那是用户看到的「从左到右」动画来源。
+      _playerController.reset();
+      if (mounted) setState(() => _playerVisible = false);
+      return;
+    }
     _playerController.reverse().then((_) {
       if (mounted) {
         setState(() => _playerVisible = false);

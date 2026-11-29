@@ -65,6 +65,10 @@ object CarPlayerBridge {
                         intent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
                     }
                     ctx.startActivity(intent)
+                    // 进入：100ms 单层透明度淡入（系统窗口动画，仅 alpha，不触发 Flutter 重绘）。
+                    // 退出在 CarPlayerActivity 保持瞬切——淡出会暴露底层 Flutter 车机宿主造成"黑一下"。
+                    // 只有宿主是 Activity 时才能覆盖动画（回退分支用 appContext 无窗口可覆盖）。
+                    host?.overridePendingTransition(R.anim.car_fade_in, 0)
                     result.success(true)
                 }
                 "sync" -> current?.onSync(call.arguments as? Map<*, *>).also { result.success(null) }

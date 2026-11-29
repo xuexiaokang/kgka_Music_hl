@@ -63,7 +63,7 @@
             android:excludeFromRecents="true"
             android:screenOrientation="sensorLandscape"
             android:hardwareAccelerated="true"
-            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
+            android:theme="@style/CarPlayerTheme"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode" />
         <service
             android:name="com.ryanheise.audioservice.AudioService"

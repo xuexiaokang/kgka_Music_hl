@@ -321,6 +321,8 @@ class CarPlayerActivity : Activity() {
         }
         CarPlayerBridge.sendEvent("closed")
         super.onBackPressed()
+        // 退出保持瞬切：原生页下压着 Flutter 车机宿主（#0E1B19 近黑），
+        // 任何窗口淡出都会暴露这层底色造成"黑一下"（实测回归过），故只淡入不淡出。
         overridePendingTransition(0, 0)
     }
 
