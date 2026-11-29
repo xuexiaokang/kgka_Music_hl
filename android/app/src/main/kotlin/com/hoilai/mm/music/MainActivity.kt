@@ -115,16 +115,19 @@ class MainActivity : AudioServiceActivity() {
 
         // AGC 目标 RMS（dBFS）。续九整体 +4dB：默认标准 -12dBFS 按实车听感
         // 对齐网易云（≈ -10 LUFS），比 Spotify/YouTube 的 -14 LUFS 响 4dB。
+        // 2026-11-25 续七十一再 +2dB：默认标准 -10dBFS（≈ -8 LUFS），实车标准档
+        // 仍比酷我音乐轻；三档 -14/-10/-6，中位数曲目不再衰减反而微补 +0.7dB。
         // 峰值余量相应收紧，由 limiter(-1dBFS) 兜住越过 0dBFS 的峰值。
-        private const val DEFAULT_TARGET_RMS_DB = -12.0f
+        private const val DEFAULT_TARGET_RMS_DB = -10.0f
         // 响度目标（dBFS）的合法范围，与增益范围是两回事。
         // 之前误用增益范围 [-8,18] clamp 目标，把当时的三档全抬到 -8，档位失效。
-        // （续九后的新三档为 -16/-12/-8，仍在 [-40,-3] 内，不会被此处截断。）
+        // （续七十一后的三档为 -14/-10/-6，仍在 [-40,-3] 内，不会被此处截断。）
         private const val AGC_MIN_TARGET_DBFS = -40.0f
         private const val AGC_MAX_TARGET_DBFS = -3.0f
         // 预置增益的下限（最大衰减量）。2026-11-24 由 -24 收紧到 -3：
-        // 标准档(-12)下曲库 70% 的歌需衰减、最大 7.1dB，热门歌(volume≈-8)衰减约 4dB，
-        // 用户反馈「热门歌全部变小声」。限到 -3dB 后只有最响的少数歌触顶，
+        // 旧标准档(-12)下曲库 70% 的歌需衰减、最大 7.1dB，热门歌(volume≈-8)衰减约 4dB，
+        // 用户反馈「热门歌全部变小声」。限到 -3dB 后只有最响的少数歌触顶；
+        // 续七十一标准抬到 -10 后中位数曲目已由衰减变为微补 +0.7dB，该下限更少触发，
         // 保留歌间响度大致一致又不明显压低热门歌。必须与 Dart 的 _agcPresetMinGainDb 同步。
         // 负增益靠 postGain 直接衰减，不引入压缩，也不会削波。
         private const val AGC_PRESET_MIN_GAIN_DB = -3.0f

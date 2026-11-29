@@ -133,17 +133,21 @@ class SongLoudnessMeta {
 /// 依据实车听感：原标准 -16dBFS（≈ -14 LUFS，对齐 Spotify/YouTube）在车机上
 /// 明显比网易云小，只有 -12 档（≈ -10 LUFS）才接近。国内平台归一化目标未公开、
 /// 实测行为也不统一（不少曲目不做全量归一化或目标更响），所以以实车为准。
-/// 代价：峰值余量减少 4 dB，标准档约 36% 曲目输出峰值会越过 0dBFS，由
-/// limiter（-1dBFS / attack 0.3ms）兜住而非硬削波——车机噪音环境下听感可接受。
-/// 响亮 -8 档限幅明显（约 99% 曲目），仅建议高速/极嘈杂场景使用。
+/// 2026-11-25 续七十一：整套档位**再整体 +2 dB** → -14/-10/-6。
+/// 依据实车听感：标准 -12 仍比酷我音乐标准档轻，+2 dB 让中位数曲目由 -1.3dB
+/// 变为 +0.7dB（不再衰减、反而微补），贴合「国内用户习惯响歌」；剩余最响的
+/// 少数曲目仍被 -3dB 下限压住，不会失控。小步试探，过冲可随时回调 -2dB。
+/// 代价：峰值余量再减 2 dB，标准档更多曲目输出峰值越过 0dBFS，由 limiter
+///（-1dBFS / attack 0.3ms）兜住而非硬削波——车机噪音环境下听感可接受。
+/// 响亮 -6 档限幅更明显，仅建议高速/极嘈杂场景使用。
 /// 注意：整体推高与「另加车机音量补偿」物理等价，不存在无损变响的方案。
 enum AutoLoudnessLevel { gentle, standard, loud }
 
 extension AutoLoudnessLevelX on AutoLoudnessLevel {
   double get targetRmsDb => switch (this) {
-    AutoLoudnessLevel.gentle => -16.0,
-    AutoLoudnessLevel.standard => -12.0,
-    AutoLoudnessLevel.loud => -8.0,
+    AutoLoudnessLevel.gentle => -14.0,
+    AutoLoudnessLevel.standard => -10.0,
+    AutoLoudnessLevel.loud => -6.0,
   };
 
   String get label => switch (this) {
@@ -709,7 +713,7 @@ class PlayerController extends ChangeNotifier {
   /// auto 需要 RECORD_AUDIO 权限；拒绝时自动回退 fixed 并[notifyListeners]。
   VolumeGainMode volumeGainMode = VolumeGainMode.auto;
 
-  /// 自动增益的目标响度档位。默认标准（-12dBFS，续九整体 +4 dB 后）。
+  /// 自动增益的目标响度档位。默认标准（-10dBFS，续七十一整体再 +2 dB 后）。
   AutoLoudnessLevel autoLoudnessLevel = AutoLoudnessLevel.standard;
 
   /// 实时 AGC 的最新快照，供设置页展示；auto 模式且原生支持时非空。

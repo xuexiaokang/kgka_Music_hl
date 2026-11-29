@@ -153,8 +153,8 @@ class SettingsPage extends StatelessWidget {
                 const SizedBox(height: 8),
                 Text(
                   '把偏轻的歌补到接近该响度；偏响的歌最多减 3dB，避免热门歌变小声。'
-                  '轻柔（-16）整体更安静、动态保留更多；标准（-12）按实车听感对齐网易云；'
-                  '响亮（-8）最响，多数歌曲峰值会触及限幅，建议只在高速等嘈杂场景使用。',
+                  '轻柔（-14）整体更安静、动态保留更多；标准（-10）按实车听感再抬 2dB，接近酷我；'
+                  '响亮（-6）最响，多数歌曲峰值会触及限幅，建议只在高速等嘈杂场景使用。',
                   style: Theme.of(sheetContext).textTheme.bodyMedium,
                 ),
                 const SizedBox(height: 8),
@@ -1303,6 +1303,7 @@ class _CacheManagementSheetState extends State<_CacheManagementSheet> {
     final currentLimit = downloads.playCacheLimit;
     final options = [
       (label: '100 MB', value: 100 * 1024 * 1024),
+      (label: '150 MB', value: 150 * 1024 * 1024), // 默认档（AppConfig.playCacheMaxBytes）
       (label: '300 MB', value: 300 * 1024 * 1024),
       (label: '500 MB', value: 500 * 1024 * 1024),
       (label: '1 GB', value: 1024 * 1024 * 1024),

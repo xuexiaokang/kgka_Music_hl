@@ -146,7 +146,7 @@ class AudioEffectsService {
     required bool enabled,
     double gainDb = 3.0,
     bool autoGain = false,
-    double targetRmsDb = -12.0,
+    double targetRmsDb = -10.0,
   }) async {
     if (!isAudioEffectsSupported) {
       return false;
@@ -345,7 +345,7 @@ class AgcStatus {
       active: map['active'] as bool? ?? false,
       gainDb: (map['gainDb'] as num?)?.toDouble() ?? 0.0,
       measuredRmsDb: (map['measuredRmsDb'] as num?)?.toDouble() ?? 0.0,
-      targetRmsDb: (map['targetRmsDb'] as num?)?.toDouble() ?? -12.0,
+      targetRmsDb: (map['targetRmsDb'] as num?)?.toDouble() ?? -10.0,
       locked: map['locked'] as bool? ?? false,
     );
   }
