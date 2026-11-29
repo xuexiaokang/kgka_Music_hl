@@ -253,7 +253,10 @@ class CarCassetteView(context: Context) : View(context) {
                 srcRect.set((art.width - sw) / 2, 0, (art.width + sw) / 2, art.height)
             } else {
                 val sh = (art.width / lr).toInt()
-                srcRect.set(0, (art.height - sh) / 2, art.width, (art.height + sh) / 2)
+                // 取中上：裁剪框上移到留白的 1/3 处，显示专辑图中上部主体
+                // （原正中裁法常把人脸/标题裁掉，正方封面尤其明显）。
+                val top = ((art.height - sh) * 0.33f).toInt()
+                srcRect.set(0, top, art.width, top + sh)
             }
             dstRect.set(LABEL_L, LABEL_T, LABEL_R, LABEL_B)
             canvas.drawBitmap(art, srcRect, dstRect, pBitmap)

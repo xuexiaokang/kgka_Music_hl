@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../config/app_config.dart';
 import '../models/music_models.dart';
 import '../services/download_service.dart';
 import '../services/download_metadata_writer.dart';
@@ -146,7 +147,9 @@ class DownloadController extends ChangeNotifier {
   Future<void> _initialize() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      _playCacheLimit = prefs.getInt(_playCacheLimitKey) ?? (300 * 1024 * 1024);
+      // 未手动改过上限时跟随 AppConfig 默认（2026-11-25 起 150MB）。
+      // 此前这里硬编码 300MB，导致 AppConfig 的默认值实际从未生效。
+      _playCacheLimit = prefs.getInt(_playCacheLimitKey) ?? AppConfig.playCacheMaxBytes;
       _saveLyricsFile = prefs.getBool(_saveLyricsFileKey) ?? false;
       await _loadDownloads();
     } catch (error) {

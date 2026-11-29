@@ -32,7 +32,9 @@ class AppConfig {
   static const userProfileTtl = Duration(hours: 24); // 用户信息+歌单列表
 
   /// 播放缓存大小上限（超过则按 LRU 清理），下载不设上限（用户主动管理）
-  static const playCacheMaxBytes = 300 * 1024 * 1024; // 300MB
+  /// 2026-11-25 资源体检后由 300MB 收紧到 150MB：实测缓存顶到上限、占磁盘大头，
+  /// 而项目是边播边下在线流，保留 300MB 换来的离线续听收益有限。
+  static const playCacheMaxBytes = 150 * 1024 * 1024; // 150MB
 
   /// 下载并发数
   static const maxConcurrentDownloads = 3;
