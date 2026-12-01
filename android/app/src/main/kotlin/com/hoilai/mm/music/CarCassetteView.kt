@@ -52,6 +52,8 @@ import android.view.View
 class CarCassetteView(context: Context) : View(context) {
 
     private var albumArt: Bitmap? = null
+    // 封面平均相对亮度（0=全黑，1=全白），换封面时算一次；用于自适应标签区提亮强度。
+    private var artLuma = -1f
     private var positionMs = 0L
     private var durationMs = 0L
 
@@ -144,6 +146,11 @@ class CarCassetteView(context: Context) : View(context) {
         // 投影：下偏移量 ∝ 卷盘半径（光从上方来的俯仰角系数）
         private const val SHADOW_DROP = 0.12f
 
+        // 标签区提亮遮罩（米白）的强度上限与完全关闭阈值：
+        // 亮度 ≥ WASH_LUMA_FULL 的封面不叠遮罩，全黑封面用满 WASH_MAX_ALPHA。
+        private const val WASH_MAX_ALPHA = 0x50
+        private const val WASH_LUMA_FULL = 0.72f
+
         // 原图齿轮中心（可见孔半径约 54，抠图半径 58）
         private const val HUB_L = 284f * HI
         private const val HUB_R = 677f * HI
@@ -186,7 +193,46 @@ class CarCassetteView(context: Context) : View(context) {
 
     fun setAlbumArt(bmp: Bitmap?) {
         albumArt = bmp
+        artLuma = if (bmp != null) averageLuma(bmp) else -1f
         invalidate()
+    }
+
+    /**
+     * 缩略到 16×16 求平均相对亮度。
+     *
+     * 只在换封面时执行一次（换封面频率 = 切歌频率），256 次像素读取可忽略。
+     * 取整图平均而非标签区裁剪那部分：同一张专辑封面色调一致，且裁剪框依赖绘制尺寸，
+     * 放这里算会引入「尺寸变化 → 亮度变化 → 遮罩跳动」的耦合。
+     */
+    private fun averageLuma(src: Bitmap): Float {
+        val side = 16
+        val thumb = Bitmap.createScaledBitmap(src, side, side, true)
+        return try {
+            val px = IntArray(side * side)
+            thumb.getPixels(px, 0, side, 0, 0, side, side)
+            var sum = 0f
+            for (c in px) {
+                sum += 0.299f * ((c shr 16) and 0xFF) +
+                    0.587f * ((c shr 8) and 0xFF) +
+                    0.114f * (c and 0xFF)
+            }
+            sum / (px.size * 255f)
+        } finally {
+            // createScaledBitmap 在尺寸相同时直接返回入参，不能误回收调用方的封面
+            if (thumb !== src) thumb.recycle()
+        }
+    }
+
+    /**
+     * 自适应提亮强度：封面越暗叠得越多，浅色封面完全不叠。
+     *
+     * 亮度 ≥[WASH_LUMA_FULL] 时 α=0（浅色底上黑字本就清晰，再叠只会把画面洗白）；
+     * 全黑时用满 [WASH_MAX_ALPHA]（保持改造前的观感）。线性过渡避免切歌时明暗跳变。
+     */
+    private fun washAlpha(): Int {
+        if (artLuma < 0f) return WASH_MAX_ALPHA
+        val t = ((WASH_LUMA_FULL - artLuma) / WASH_LUMA_FULL).coerceIn(0f, 1f)
+        return (WASH_MAX_ALPHA * t).toInt()
     }
 
     /** 由 Activity 现有 tick 调用；卷盘宽度与齿轮角度都由绝对进度推导。 */
@@ -298,8 +344,11 @@ class CarCassetteView(context: Context) : View(context) {
             }
             dstRect.set(LABEL_L, LABEL_T, LABEL_R, LABEL_B)
             canvas.drawBitmap(art, srcRect, dstRect, pBitmap)
-            // 提亮 + 偏米色，保持原图黑字可读（不压暗）
-            canvas.drawRect(dstRect, pWash)
+            // 提亮 + 偏米色：让 shell 叠印的黑字在深色封面上仍可读（只提亮不压暗）。
+            // 强度按封面亮度自适应——原来固定 0x50，实测灰白色调封面被抹平成一片米白，
+            // 看上去等于没有封面（黑胶形态同一张图正常，可对照）。
+            pWash.alpha = washAlpha()
+            if (pWash.alpha > 0) canvas.drawRect(dstRect, pWash)
             canvas.restore()
         }
 
