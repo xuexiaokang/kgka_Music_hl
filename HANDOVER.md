@@ -1531,3 +1531,4 @@ flutter analyze --no-fatal-infos --no-fatal-warnings
 - **诚实结论**：遮罩减半后该曲视觉改善有限——真正让它"看着空"的主因是**裁剪**（2.38:1 横带只取 42% 高度、`top=0.33` 把位于最顶部的专辑标题裁掉），不是遮罩。若要让这类封面更"有内容"，需要调 `top` 系数（0.33 → 约 0.15~0.2）或改裁策略，属视觉偏好，待用户决定。
 - 探针全部删除（`grep CoverProbe` 0 残留），`flutter analyze` 0 error，构建 exit 0，装机无异常。
 - 状态：已提交并推送（`d5ebac0` = origin/master），**未发版**；`update.md` 记为「## 未发布」段，下次发版时改为版本号。
+- 补充（同日 20:00）：上游合并的 **6 处冲突**整理为 `docs/merge-2026-12-01-upstream-sync.md`（用 `git merge-file --diff3` 还原三方原文，逐条给「本 fork 版 / 上游版 / 合并结果 / 取舍理由 / 影响」）。其中 **C1 已实测**：`_settlePreviousTrackRms()` 本地命中 0.87–1.60 ms、网络路径 1.30 ms，占整次换源（541–1098 ms）的 0.12–0.3%；`isPreparing` 提前量本地约 1 ms、网络路径约 0.4 s（UI 表现仅为歌词文案更早从「暂无歌词」切到「正在准备音乐...」）；并发重复结算无脏数据（原生 `consumeTrackRms()` 取走即清零，第二次 `samples=0` 直接 return）；连点时 436 ms 排队归因上游 `_serializeSourceChange` 的 `await previous`，与 C1 无关。遮罩按用户决定暂不动（`top` 系数仍 0.33）。
