@@ -144,10 +144,21 @@ class ThemeController extends ChangeNotifier {
 
     // 预缓存自定义背景图，避免页面切换时出现纯色闪烁
     if (_backgroundEnabled && _backgroundImagePath != null) {
-      final provider = FileImage(File(_backgroundImagePath!));
-      provider.resolve(ImageConfiguration.empty);
+      backgroundImageProvider(_backgroundImagePath!).resolve(ImageConfiguration.empty);
     }
   }
+
+  /// 自定义背景图的统一解码配置。
+  ///
+  /// 原先 main.dart 与这里各自 new 一个 `FileImage`：① 都是**原尺寸**解码，用户选一张
+  /// 4000×3000 手机照片即 4000×3000×4≈46MB 常驻图像缓存；② 两处 key 不同，等于同一张图
+  /// 解码两次。统一为 1080px 宽降采样 + 同一 provider 配置，既封顶单图内存，又命中同一缓存项。
+  /// 背景以 `BoxFit.cover` 铺满并叠半透明遮罩，1080 宽在观感上无差异。
+  static ImageProvider backgroundImageProvider(String path) => ResizeImage(
+    FileImage(File(path)),
+    width: 1080,
+    allowUpscaling: false,
+  );
 
   /// 设置全局外观模式（跟随系统/浅色/深色）。
   /// 设置是否启用液态玻璃动效。

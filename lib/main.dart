@@ -329,7 +329,7 @@ class _AppBackground extends StatefulWidget {
 }
 
 class _AppBackgroundState extends State<_AppBackground> {
-  FileImage? _imageProvider;
+  ImageProvider? _imageProvider;
   String? _cachedPath;
 
   @override
@@ -372,7 +372,9 @@ class _AppBackgroundState extends State<_AppBackground> {
     final path = widget.themeController.backgroundImagePath;
     if (path != null && path != _cachedPath) {
       _cachedPath = path;
-      _imageProvider = FileImage(File(path));
+      // 统一的降采样配置（见 ThemeController.backgroundImageProvider）：原尺寸解码一张
+      // 4000×3000 照片会常驻约 46MB，且与 ThemeController 的预缓存 key 不同会解两次。
+      _imageProvider = ThemeController.backgroundImageProvider(path);
     }
   }
 

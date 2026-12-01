@@ -20,8 +20,31 @@ class LocalMusicController extends ChangeNotifier {
   final Set<String> _excludedFolders = {};
   bool _isScanning = false;
 
-  /// 专辑封面缓存（albumId -> bytes）
+  /// 专辑封面字节缓存（albumId -> bytes）。
+  ///
+  /// 原先无上限：本地库每个专辑的内嵌封面（常见 100KB–2MB）一旦被列表读过就永久驻留，
+  /// 几百张专辑可吃掉上百 MB。改为「条目数 + 总字节」双上限，超限按插入顺序淘汰最旧条目；
+  /// 未命中只是再走一次平台通道（读媒体库），代价远低于长期常驻。
   final Map<String, Uint8List> _albumArtCache = {};
+  static const int _albumArtMaxEntries = 48;
+  static const int _albumArtMaxBytes = 24 * 1024 * 1024;
+  int _albumArtBytes = 0;
+
+  void _putAlbumArt(String albumId, Uint8List bytes) {
+    final old = _albumArtCache.remove(albumId);
+    if (old != null) _albumArtBytes -= old.length;
+    _albumArtCache[albumId] = bytes;
+    _albumArtBytes += bytes.length;
+    while (_albumArtCache.length > _albumArtMaxEntries ||
+        _albumArtBytes > _albumArtMaxBytes) {
+      final oldest = _albumArtCache.keys.first;
+      // 单张封面自身就超过总预算时保留它，否则会把自己也淘汰掉、白白多读一次
+      if (oldest == albumId) break;
+      final removed = _albumArtCache.remove(oldest);
+      if (removed == null) break;
+      _albumArtBytes -= removed.length;
+    }
+  }
 
   /// 规范化文件夹路径 -> 原始大小写路径（仅用于界面展示）。
   final Map<String, String> _folderDisplayNames = {};
@@ -204,7 +227,7 @@ class LocalMusicController extends ChangeNotifier {
         {'albumId': int.tryParse(albumId)},
       );
       if (bytes != null) {
-        _albumArtCache[albumId] = bytes;
+        _putAlbumArt(albumId, bytes);
       }
       return bytes;
     } catch (e) {

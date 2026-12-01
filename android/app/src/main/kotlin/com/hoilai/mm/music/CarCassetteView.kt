@@ -156,6 +156,32 @@ class CarCassetteView(context: Context) : View(context) {
         // （此前只有 2x 主档，车机屏 ~320px 绘制宽时被 6-12 倍压采样而发糊）；
         // 1.0 档沿用无后缀主档（body 1920×1244 ≥ 1080P，大屏专用）
         private val TIERS = floatArrayOf(0.125f, 0.25f, 0.5f, 0.75f, 1f)
+
+        /**
+         * 贴图按档位的进程级缓存。
+         *
+         * 此前只有实例级守卫（`if (body != null && tier == assetTier) return`），而车机全屏页
+         * 每次进入都是新 Activity + 新建本 View，守卫必然失效，于是 9 张 PNG 每次进页、每次
+         * 长按切换形态都要重解码一遍（MuMu 实测 4.5–7.0ms，真车按 3–5 倍≈15–35ms，均在主线程
+         * onDraw 内）。改为跨实例共享后只在进程首次按档解码一次。
+         *
+         * 缓存持有位图，因此**不再 recycle 旧档**——跨实例共享时回收会打穿其他实例的引用。
+         * 档位数量上限为 TIERS.size（同一设备通常只会用到 1 档）。
+         */
+        private val assetCache = HashMap<Int, CassetteAssets>()
+
+        /** 一个档位下的全套 9 张贴图。 */
+        private class CassetteAssets(
+            val body: Bitmap?,
+            val frame: Bitmap?,
+            val marks: Bitmap?,
+            val reelLeft: Bitmap?,
+            val reelRight: Bitmap?,
+            val ringLeft: Bitmap?,
+            val ringRight: Bitmap?,
+            val hubLeft: Bitmap?,
+            val hubRight: Bitmap?,
+        )
     }
 
     fun setAlbumArt(bmp: Bitmap?) {
@@ -183,20 +209,32 @@ class CarCassetteView(context: Context) : View(context) {
         val tier = assetTierIndex()
         if (body != null && tier == assetTier) return
         assetTier = tier
-        // 换档（仅在 View 尺寸变化时发生）：回收旧档位位图后按新档重新解码
-        listOfNotNull(
-            body, frame, hubLeft, hubRight, reelLeft, reelRight, ringLeft, ringRight, marks
-        ).forEach { it.recycle() }
-        body = decodeTier("cassette6_body", tier)
-        frame = decodeTier("cassette6_frame", tier)
-        marks = decodeTier("cassette6_marks", tier)
-        reelLeft = decodeTier("cassette6_reel_l", tier)
-        reelRight = decodeTier("cassette6_reel_r", tier)
-        ringLeft = decodeTier("cassette6_ring_l", tier)
-        ringRight = decodeTier("cassette6_ring_r", tier)
-        hubLeft = decodeTier("cassette6_hub_l", tier)
-        hubRight = decodeTier("cassette6_hub_r", tier)
+        // 贴图走进程级缓存：跨实例复用，退出重进 / 切换形态不再重解码。
+        // 缓存持有位图，故此处不再 recycle 旧档（会打穿其他实例的引用）。
+        val assets = assetCache[tier] ?: decodeAssets(tier).also { assetCache[tier] = it }
+        body = assets.body
+        frame = assets.frame
+        marks = assets.marks
+        reelLeft = assets.reelLeft
+        reelRight = assets.reelRight
+        ringLeft = assets.ringLeft
+        ringRight = assets.ringRight
+        hubLeft = assets.hubLeft
+        hubRight = assets.hubRight
     }
+
+    /** 解码一个档位的全套 9 张贴图；仅在缓存未命中时调用。 */
+    private fun decodeAssets(tier: Int) = CassetteAssets(
+        body = decodeTier("cassette6_body", tier),
+        frame = decodeTier("cassette6_frame", tier),
+        marks = decodeTier("cassette6_marks", tier),
+        reelLeft = decodeTier("cassette6_reel_l", tier),
+        reelRight = decodeTier("cassette6_reel_r", tier),
+        ringLeft = decodeTier("cassette6_ring_l", tier),
+        ringRight = decodeTier("cassette6_ring_r", tier),
+        hubLeft = decodeTier("cassette6_hub_l", tier),
+        hubRight = decodeTier("cassette6_hub_r", tier),
+    )
 
     /** 按当前绘制尺寸选清晰度档位索引：f·主档宽 ≥ 实际绘制宽（双线性降采样 ≤2 倍）。 */
     private fun assetTierIndex(): Int {

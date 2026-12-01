@@ -19,6 +19,7 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.os.Bundle
+import android.util.LruCache
 import android.view.Gravity
 import android.view.View
 import android.view.ViewOutlineProvider
@@ -29,6 +30,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
+import java.io.File
 import kotlin.math.max
 import kotlin.math.min
 
@@ -59,6 +61,11 @@ class CarPlayerActivity : Activity() {
     // showCassette 必须是字段——buildDisc() 会在尺寸变化时重建视图，需据此恢复形态。
     private var cassetteView: CarCassetteView? = null
     private var showCassette = true
+    // 已就绪的封面数据。coverUrl 在 onCreate 的 applySnapshot 阶段就会触发 loadCover，
+    // 但 cassetteView 要等首帧后的 buildDisc() 才创建，此时 publishCover 里的
+    // cassetteView?.setAlbumArt() 会静默丢弃。存字段供 buildDisc 重建视图时回填，
+    // 避免依赖「末尾再 loadCover 一次」这种隐式兜底。
+    private var coverArt: CoverArt? = null
     // 当前曲目文字（供「更多」面板标题复用）。车机全屏顶栏与右侧不再重复显示歌名，
     // 统一由磁带下方的曲目铭牌呈现。
     private var currentTitle = ""
@@ -162,6 +169,20 @@ class CarPlayerActivity : Activity() {
         /** 已收藏心形的红色，对齐 Flutter `Colors.redAccent`。 */
         private val LIKED_RED = 0xFFFF5252.toInt()
         private const val PREF_LYRIC_SCALE_MIGRATED = "lyric_scale_v3_migrated"
+
+        // ---- 封面缓存（实测：进入车机全屏时封面未就绪约 300ms，全程走网络+双重解码+模糊+圆角，
+        //      且同一首歌二次进入耗时完全一致，说明此前零缓存。这里补两层，跨 Activity 重建复用。）
+        /** 内存 LRU：跨 CarPlayerActivity 重建存活，命中即上屏（唯一需要重新做的只有黑胶圆图裁切）。 */
+        private const val COVER_MEM_MAX = 24 * 1024 * 1024
+        /** 磁盘：存原始下载字节，进程重启后仍可命中，免掉网络往返。 */
+        private const val COVER_DISK_MAX = 64L * 1024 * 1024
+        private const val COVER_DISK_DIR = "car_cover"
+        private const val COVER_TARGET_SIDE = 512
+        // 模糊背景图的边长上限：模糊后信息量仅 72²，放大到 256 已足够铺满全屏
+        private const val BLUR_BG_SIDE = 256
+        private val coverMem = object : LruCache<String, CoverArt>(COVER_MEM_MAX) {
+            override fun sizeOf(key: String, value: CoverArt) = value.bytes
+        }
     }
 
     // 队列底部弹窗主题色（对齐 Flutter showModalBottomSheet 的 colorScheme，默认浅色）
@@ -965,8 +986,14 @@ class CarPlayerActivity : Activity() {
         discWrap.isClickable = true
         discWrap.setOnTouchListener { _, ev -> discGesture.onTouchEvent(ev) }
 
-        // 换歌后封面图重挂到新的 disc；恢复旋转动画与当前封面
-        coverUrl?.let { loadCover(it) }
+        // 换歌后封面图重挂到新建的视图。磁带形态直接用已就绪的 coverArt 回填：廉价，且不会让
+        // coverToken 自增去打断仍在进行中的加载（首次进入时下载线程常还没结束）。
+        // 黑胶形态需要按需裁切圆图，仍走原有加载路径。
+        if (showCassette) {
+            coverArt?.let { cassetteView?.setAlbumArt(it.raw) }
+        } else {
+            coverUrl?.let { loadCover(it) }
+        }
         // [CASSETTE_EXPERIMENT] 磁带形态下黑胶旋转不启动；进度/封面由 tick 与 loadCover 喂给磁带 View
         if (playing && !showCassette) startRotation()
         cassetteView?.setProgress(currentMs(), durationMs)
@@ -1940,7 +1967,12 @@ class CarPlayerActivity : Activity() {
         infoSub.text = sub
         infoSub.visibility = if (sub.isEmpty()) View.GONE else View.VISIBLE
         val url = m["coverUrl"] as? String
-        if (url != coverUrl) { coverUrl = url; loadCover(url) }
+        if (url != coverUrl) {
+            coverUrl = url
+            // 换歌先作废旧封面：新图下载完成前若恰好重建视图，不会回填上一首的图
+            coverArt = null
+            loadCover(url)
+        }
         (m["playMode"] as? Number)?.let { setPlayMode(it.toInt()) }
         playModeLabel = (m["playModeLabel"] as? String) ?: playModeLabel
         (m["isLiked"] as? Boolean)?.let { setLiked(it) }
@@ -2159,7 +2191,18 @@ class CarPlayerActivity : Activity() {
         boxBlur(px, w, h, 4)
         boxBlur(px, w, h, 4)
         small.setPixels(px, 0, w, 0, 0, w, h)
-        return Bitmap.createScaledBitmap(small, src.width, src.height, true)
+        // 只放大到 BLUR_BG_SIDE 上限再交给 bgImage（CENTER_CROP）拉伸铺满。
+        // 模糊后信息量仅 72²，此前放大回原图尺寸（如 400²=640KB）纯属浪费：缓存占用翻倍，
+        // 上传给 GPU 的纹理大一个量级，而观感完全一致。
+        val outLong = min(max(src.width, src.height), BLUR_BG_SIDE)
+        val k = outLong.toFloat() / max(w, h)
+        val ow = (w * k).toInt().coerceAtLeast(1)
+        val oh = (h * k).toInt().coerceAtLeast(1)
+        if (ow == w && oh == h) return small
+        val out = Bitmap.createScaledBitmap(small, ow, oh, true)
+        // createScaledBitmap 在尺寸相同时会直接返回入参，故需判等以免误回收调用方的原图
+        if (small !== src) small.recycle()
+        return out
     }
 
     /** 可分离盒式模糊：横向滑窗均值到 tmp，再纵向滑窗均值写回 px。alpha 强制不透明。 */
@@ -2237,6 +2280,12 @@ class CarPlayerActivity : Activity() {
         return out
     }
 
+    /**
+     * 封面加载：内存 LRU → 磁盘字节 → 网络，任一级命中即上屏。
+     *
+     * 改造前每次进入车机全屏都完整走「网络下载 + 两遍解码 + 模糊 + 圆角」，
+     * 实测同一首歌二次进入耗时与首次完全一致（约 300ms 后才出图），说明零缓存。
+     */
     private fun loadCover(url: String?) {
         val token = ++coverToken
         if (url.isNullOrBlank()) {
@@ -2245,41 +2294,131 @@ class CarPlayerActivity : Activity() {
                     disc?.setImageDrawable(null)
                     // [CASSETTE_EXPERIMENT] 磁带标签清空封面
                     cassetteView?.setAlbumArt(null)
+                    coverArt = null
                 }
             }
             return
         }
+        // 黑胶形态才有 disc；磁带形态下圆图裁切（1024² 位图 + shader 绘制）是纯白做
+        val needCircle = disc != null
+
+        // 1) 内存命中：直接上屏，不起线程、不重新解码
+        coverMem.get(url)?.let { art ->
+            publishCover(art, if (needCircle) circleize(art.raw) else null, token)
+            return
+        }
+
         Thread {
             try {
-                val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
-                conn.connectTimeout = 8000; conn.readTimeout = 8000
-                conn.inputStream.use { ins ->
-                    val bytes = ins.readBytes()
-                    val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
-                    var sample = 1
-                    val target = 512
-                    while (max(opts.outWidth, opts.outHeight) / (sample * 2) >= target) sample *= 2
-                    val real = BitmapFactory.Options().apply { inSampleSize = sample }
-                    val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, real)
-                    if (bmp != null && token == coverToken) {
-                        val blurred = blurCover(bmp)
-                        val circle = circleize(bmp)
-                        runOnUiThread {
-                            if (token == coverToken) {
-                                disc?.setImageBitmap(circle)
-                                bgImage.setImageBitmap(blurred)
-                                // [CASSETTE_EXPERIMENT] 标签用未圆化的原图，恰好填充方形纸标
-                                cassetteView?.setAlbumArt(bmp)
-                            }
-                        }
-                    }
+                val file = coverDiskFile(url)
+                val diskBytes = if (file.exists()) runCatching { file.readBytes() }.getOrNull() else null
+                // 2) 磁盘命中：跳过网络；3) 都没有才下载并落盘
+                val bytes = diskBytes
+                    ?: downloadCover(url)?.also { runCatching { writeCoverToDisk(file, it) } }
+                    ?: return@Thread
+                val art = buildCoverArt(bytes)
+                if (art == null) {
+                    // 坏缓存清掉，避免以后每次都读到同一份解不出的字节
+                    if (diskBytes != null) runCatching { file.delete() }
+                    return@Thread
                 }
-                conn.disconnect()
+                if (token == coverToken) coverMem.put(url, art)
+                publishCover(art, if (needCircle) circleize(art.raw) else null, token)
             } catch (_: Exception) {
                 // 封面失败不影响播放，保留兜底对角渐变
             }
         }.start()
+    }
+
+    /** 只负责取字节，不解码——便于整段落盘复用。 */
+    private fun downloadCover(url: String): ByteArray? = runCatching {
+        val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+        conn.connectTimeout = 8000
+        conn.readTimeout = 8000
+        try {
+            conn.inputStream.use { it.readBytes() }
+        } finally {
+            conn.disconnect()
+        }
+    }.getOrNull()
+
+    /**
+     * 采样解码到约 512 边长并预生成模糊背景，缓存未命中时只执行一次。
+     *
+     * inSampleSize 只支持 2 的幂，「循环到 >= 目标」解出来的实际边长会落在 [512, 1024)，
+     * 最坏 1023²≈4MB。再等比缩到恰好 [COVER_TARGET_SIDE] 后，单张封面（raw + blurred）
+     * 从最坏约 8MB 降到约 1.25MB——否则 24MB 缓存只装得下 3 张，快速切歌频繁淘汰。
+     */
+    private fun buildCoverArt(bytes: ByteArray): CoverArt? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        var sample = 1
+        while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= COVER_TARGET_SIDE) sample *= 2
+        var bmp = BitmapFactory.decodeByteArray(
+            bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample }
+        ) ?: return null
+        val longSide = max(bmp.width, bmp.height)
+        if (longSide > COVER_TARGET_SIDE) {
+            val k = COVER_TARGET_SIDE.toFloat() / longSide
+            val w = (bmp.width * k).toInt().coerceAtLeast(1)
+            val h = (bmp.height * k).toInt().coerceAtLeast(1)
+            val scaled = Bitmap.createScaledBitmap(bmp, w, h, true)
+            if (scaled !== bmp) {
+                bmp.recycle()
+                bmp = scaled
+            }
+        }
+        return CoverArt(bmp, blurCover(bmp))
+    }
+
+    private fun publishCover(art: CoverArt, circle: Bitmap?, token: Int) {
+        runOnUiThread {
+            if (token != coverToken || isFinishing) return@runOnUiThread
+            // 先落字段再上屏：cassetteView 尚未创建时上屏会被丢弃，但字段保证 buildDisc 能回填
+            coverArt = art
+            if (circle != null) disc?.setImageBitmap(circle)
+            bgImage.setImageBitmap(art.blurred)
+            // [CASSETTE_EXPERIMENT] 标签用未圆化的原图，恰好填充方形纸标
+            cassetteView?.setAlbumArt(art.raw)
+        }
+    }
+
+    private fun coverDiskFile(url: String): File {
+        val md = java.security.MessageDigest.getInstance("MD5").digest(url.toByteArray())
+        val name = md.joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+        return File(File(cacheDir, COVER_DISK_DIR), name)
+    }
+
+    /** 先写临时文件再 rename：下载中断不会留下半截字节，避免以后一直解码失败。 */
+    private fun writeCoverToDisk(file: File, bytes: ByteArray) {
+        file.parentFile?.mkdirs()
+        val tmp = File(file.parentFile, file.name + ".tmp")
+        tmp.writeBytes(bytes)
+        if (!tmp.renameTo(file)) {
+            file.delete()
+            if (!tmp.renameTo(file)) {
+                tmp.delete()
+                return
+            }
+        }
+        trimCoverDisk()
+    }
+
+    /** 磁盘总量超限时，按最后修改时间从旧到新淘汰。 */
+    private fun trimCoverDisk() {
+        val files = File(cacheDir, COVER_DISK_DIR).listFiles() ?: return
+        var total = files.fold(0L) { acc, f -> acc + f.length() }
+        if (total <= COVER_DISK_MAX) return
+        for (f in files.sortedBy { it.lastModified() }) {
+            if (total <= COVER_DISK_MAX) break
+            val len = f.length()
+            if (f.delete()) total -= len
+        }
+    }
+
+    /** 解码成品：raw 给磁带标签，blurred 给全屏背景；黑胶圆图按形态现切，不占内存缓存（省约 4MB/张）。 */
+    private class CoverArt(val raw: Bitmap, val blurred: Bitmap) {
+        val bytes: Int get() = raw.byteCount + blurred.byteCount
     }
 
     private fun fmt(ms: Long): String {
