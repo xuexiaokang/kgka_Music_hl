@@ -1500,3 +1500,20 @@ flutter analyze --no-fatal-infos --no-fatal-warnings
 - 装包验证（发版前已完成，本轮改动与所装包内容一致）：MuMu 覆盖安装后磁带封面正常、黑胶圆图正常、无 FATAL/OOM，`CarProbe` 打点探针已全部删除（`grep` 0 残留）。
 - 状态：**已发版（本地 `53b798b` = origin/master = 远端 tag `v2026.12.01` = latest Release）**。未跟踪的调试截图与 `build-artifacts/`、`*.log` 均未入库。
 - 遗留（仅代码级验证、无实测数据）：自定义背景图路径（本机未设背景图）、本地音乐封面缓存（本机无本地曲库），二者均只做了逻辑评审。后续可选方向：`onTrimMemory` 时主动清原生封面缓存与 Flutter 图片缓存（属运行时策略，不是稳态削减，需另行评估）。
+
+---
+
+**2026-12-01 续七十四（同步上游）：合并 upstream/master 2 个提交，解 6 处冲突**
+
+- 触发：用户「拉取一下上游的更新」。
+- 上游新增：`2cfb596`（Merge PR #184）+ `464f7b4`（Fix playlist TXT export and player queue and playback regressions），19 文件 +1846/−540。要点：① 新增 `lib/ui/widgets/player_queue_view.dart`，播放队列从底部弹窗改为统一队列页（`player_page` 变 3 页：封面 0 / 队列 1 / 歌词 2）；② 新增播放列表 TXT 导出（`playlist_export.dart`）；③ 收藏抽成 `FavoriteAction`（`favorite_button.dart`），队列行内可收藏；④ 播放请求串行化重构：`_beginSourceChange(playbackIntent:)` / `_finishSourceChange(requestSerial)` / `_serializeSourceChange`，`_startPlayback` 新增 `expectedRequest` 拦截旧请求；⑤ 音源切换静音统一走 `_setSwitchMuted`（带原音量快照，支持 ducking）。
+- 安全 tag：`pre-merge-upstream-20261201` = `dba7909`（合并前 HEAD）。
+- 冲突 6 处 / 2 文件（`player_controller.dart` 5 处、`player_page.dart` 1 处），其余 17 文件自动合并：
+  - `playSong`：采用上游 `_beginSourceChange`（已含 `_pendingPlaybackIntent` 赋值与完成兜底计时器取消），保留本 fork 的 `_settlePreviousTrackRms()`（切歌前结算上一曲端上 RMS）与 `_resetRecovery()`；`_startPlayback` 补传 `expectedRequest: requestSerial`。
+  - 冷启动恢复路径：保留本 fork 的 `fromStart` 从头播放语义与增益预置三件套，并入上游 `await _setSwitchMuted(false)`；删除本 fork 重复的 `isPreparing = true`（`_beginSourceChange` 已置位）。
+  - **删除旧的 `if (wasPlaying) setVolume(1.0)`**：上游 `_setSwitchMuted(false)` 会还原到静音前原值，旧代码既冗余又会把用户自定音量覆盖成 1.0。
+  - `player_page`：保留 `_carHandoff` / `_handoffSuppressed` / `_handoffScheduled` 车机接管字段；**页数变为 3 页后 `_lyricPageVisible` 必须改用 `_lyricPage` 常量**（原 `_page == 1` 会误判队列页为歌词页），并并入上游 `_goToPage`。
+- 校验：`flutter analyze` **0 error**（16 条历史 info/warning）；`flutter test` **211 项全通过**；`scripts\build-android.bat` exit 0；合并提交 `3c5f085` 已推 origin/master（`dba7909..3c5f085`）。
+- MuMu 冒烟（装 2026.12.01+20290 合并包）：冷启动 / 切歌（`_serializeSourceChange` 日志 request=2,3,4 全部 started playing=true）/ 车机全屏进入退出 / 磁带↔黑胶切换 / 队列弹窗（5 首、清空、定位、行内心形）/ 收藏变实心红 —— 全部正常，无 FATAL/OOM。
+- **顺带定位到一个既有缺陷（非本次合并引入）**：车机磁带标签区的**浅色封面会被 `pWash` 洗白**，视觉上等于没有封面。证据链：① `CoverProbe` 临时打点显示该曲 `url=http://imge.kugou.com/...jpg bytes=38337 bounds=400x400 mime=image/jpeg`，下载与解码均成功；② 同一首歌切到黑胶形态，圆盘中心**正常显示该封面**（灰白渐变+白字），说明 `publishCover` 通路正常；③ 装回线上 `v2026.12.01` 的 Release 资产（md5 `317e27af…`，合并前代码）复测，磁带形态同样无图 → **与本次合并无关**。根因：`CarCassetteView.pWash = 0x50FFF8EF`（31% 米白叠加，为让 shell 叠印的黑字在深色封面上可读）把本就浅灰白的封面抹平。探针已全部删除（`grep CoverProbe` 0 残留），工作区干净。
+- 状态：**已合并、已推送，未发版**。`master` = `3c5f085` = origin/master；APK 未改版本号（仍 20290），仅用于装机验证。
