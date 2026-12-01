@@ -1486,3 +1486,17 @@ flutter analyze --no-fatal-infos --no-fatal-warnings
 - 线上验证：`GET /releases` = **3 个**（454421392 / 455047902 / 462095669，旧版保留）；`GET /releases/latest` = `v2026.11.29` ✅；`GET /git/ref/tags/v2026.11.29` = annotated object `ee74279`（type=tag）指向 commit `40c648a`；`master` 本地与 origin 均为 `40c648a`。
 - 坑复用：① 后台构建任务若用 `Tee-Object | Select-Object -Last N` 组合，长日志可能因管道捕获误报 `Status: failed` 且 APK 未更新——改用纯 `> log 2>&1` 重定向重跑即可；② 其余同续六十八（`make_latest` 字符串、正文用 UTF-8 文件、cmd //c 前不加 MSYS_NO_PATHCONV）。
 - 状态：**已发版（本地 `40c648a` = origin/master = 远端 tag `v2026.11.29` = latest Release）**。未跟踪的调试截图未入库。
+
+---
+
+**2026-12-01 续七十三（发版）：新建 v2026.12.01+20290，收口车机切换封面缓存与内存治理**
+
+- 触发：用户「发版」。策略同续六十八/七十二 = **新建 `v2026.12.01+20290`，保留线上 `v2026.11.29` / `v2026.11.23` / `v2026.11.22` 旧 Release**。
+- 本版内容（单个 squash 提交 `53b798b`）：车机全屏封面补**三级缓存**（内存 LRU 24MB 跨 Activity 存活 + 磁盘 `cacheDir/car_cover` 64MB 按 mtime 淘汰 + 网络，临时文件 rename 防半截）、封面解码封顶 512 边长 / 模糊背景封顶 256、修复 `buildDisc` 末尾无条件 `loadCover` 造成的自打断（`coverToken` 自增废弃进行中下载）、磁带 9 张 PNG 贴图改进程级按档缓存（并因此移除旧档 `recycle`）、自定义背景图统一 1080 宽 `ResizeImage` 且两处共用一个 provider key、本地专辑封面缓存由无界 `Map` 改为 48 条 / 24MB 双上限。
+- 前置实测依据（续七十二之后的排查）：原生首帧 34–95ms、封面首次就绪 ~377ms 且同曲二次进入耗时一致（证明零缓存）、磁带贴图重解码 4.5–7.0ms/次（模拟器）；CPU 主界面 3.72% / 车机页 4.50%（15fps 为刻意节流 `tickMs=66`）；内存为水位型非泄漏型。已论证不做：④加载线程取消（峰值 +4，keyevent 下发 150–250ms 远高于加载）、⑤去 `postFrameCallback`（收益 1 帧、风险不对称）、图片缓存全局收紧到 48MB（A/B 实测 PSS 在噪声内，已回退 100MB/1000）。
+- 流程（§6 本地构建 + 手动发布）：先 `git push origin master`（`054172a..53b798b`，先 push 再打 tag）→ 跑 `scripts\build-android.bat`（`flutter pub get` + `analyze` + `build apk --release`，Gradle `assembleRelease` 172.6s，exit 0）→ `git checkout -- pubspec.lock` 还原镜像 URL → Git Data API 建 annotated tag object `4a14239` → `POST /git/refs` 建 `refs/tags/v2026.12.01` → `POST /releases`（id `464527902`，名称 `v2026.12.01+20290 · 车机切换提速与内存治理`，正文 982 字符取自 update.md v2026.12.01 段，`make_latest` 传字符串 `"true"`）→ `uploads.github.com` 上传资产 `ka-music-v2026.12.01-20290.apk`。
+- APK 实证：32,147,939 B（30.7MB）/ md5 `317e27af82fe4c6c35407024f486dc42` / sha256 `ad0b5d0a99510b1c69b4f87ac48ee854546d20ca54964809f8ae49df9b529a04`；`aapt2 dump badging` = versionCode **20290** / versionName **2026.12.01** / minSdk 26；`apksigner verify --print-certs` 正式证书 SHA-256 `76a87e479a20f071c829b99d6fa700a886c2d9b08d13a1605777ef153728c750`（与历史一致，可覆盖安装）。
+- 线上验证：`GET /releases/tags/v2026.12.01` 资产 1 个 `state=uploaded`、size 与本地一致；`GET /releases?per_page=2` 首位即 `v2026.12.01`（latest）✅，`v2026.11.29` 顺位第二、旧版保留。
+- 装包验证（发版前已完成，本轮改动与所装包内容一致）：MuMu 覆盖安装后磁带封面正常、黑胶圆图正常、无 FATAL/OOM，`CarProbe` 打点探针已全部删除（`grep` 0 残留）。
+- 状态：**已发版（本地 `53b798b` = origin/master = 远端 tag `v2026.12.01` = latest Release）**。未跟踪的调试截图与 `build-artifacts/`、`*.log` 均未入库。
+- 遗留（仅代码级验证、无实测数据）：自定义背景图路径（本机未设背景图）、本地音乐封面缓存（本机无本地曲库），二者均只做了逻辑评审。后续可选方向：`onTrimMemory` 时主动清原生封面缓存与 Flutter 图片缓存（属运行时策略，不是稳态削减，需另行评估）。
