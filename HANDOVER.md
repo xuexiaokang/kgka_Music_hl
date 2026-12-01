@@ -1515,5 +1515,19 @@ flutter analyze --no-fatal-infos --no-fatal-warnings
   - `player_page`：保留 `_carHandoff` / `_handoffSuppressed` / `_handoffScheduled` 车机接管字段；**页数变为 3 页后 `_lyricPageVisible` 必须改用 `_lyricPage` 常量**（原 `_page == 1` 会误判队列页为歌词页），并并入上游 `_goToPage`。
 - 校验：`flutter analyze` **0 error**（16 条历史 info/warning）；`flutter test` **211 项全通过**；`scripts\build-android.bat` exit 0；合并提交 `3c5f085` 已推 origin/master（`dba7909..3c5f085`）。
 - MuMu 冒烟（装 2026.12.01+20290 合并包）：冷启动 / 切歌（`_serializeSourceChange` 日志 request=2,3,4 全部 started playing=true）/ 车机全屏进入退出 / 磁带↔黑胶切换 / 队列弹窗（5 首、清空、定位、行内心形）/ 收藏变实心红 —— 全部正常，无 FATAL/OOM。
-- **顺带定位到一个既有缺陷（非本次合并引入）**：车机磁带标签区的**浅色封面会被 `pWash` 洗白**，视觉上等于没有封面。证据链：① `CoverProbe` 临时打点显示该曲 `url=http://imge.kugou.com/...jpg bytes=38337 bounds=400x400 mime=image/jpeg`，下载与解码均成功；② 同一首歌切到黑胶形态，圆盘中心**正常显示该封面**（灰白渐变+白字），说明 `publishCover` 通路正常；③ 装回线上 `v2026.12.01` 的 Release 资产（md5 `317e27af…`，合并前代码）复测，磁带形态同样无图 → **与本次合并无关**。根因：`CarCassetteView.pWash = 0x50FFF8EF`（31% 米白叠加，为让 shell 叠印的黑字在深色封面上可读）把本就浅灰白的封面抹平。探针已全部删除（`grep CoverProbe` 0 残留），工作区干净。
+- **顺带定位到一个既有缺陷（非本次合并引入）**：车机磁带标签区的**浅色封面几乎看不见**，视觉上像没有封面。证据链：① `CoverProbe` 临时打点显示该曲 `url=http://imge.kugou.com/...jpg bytes=38337 bounds=400x400 mime=image/jpeg`，下载与解码均成功；② 同一首歌切到黑胶形态，圆盘中心**正常显示该封面**（灰白渐变+白字），说明 `publishCover` 通路正常；③ 装回线上 `v2026.12.01` 的 Release 资产（md5 `317e27af…`，合并前代码）复测，磁带形态同样无图 → **与本次合并无关**。根因（第二轮探针修正）：**封面其实一直在绘制**，`src=Rect(0,76-400,243)`、`dst=RectF(132,180,1800,880)`、`shell` 标签区实测 alpha=0；看不见是两个因素叠加——① 标签区宽高比 2.38:1，方形封面按 `top=(h-sh)*0.33` 只取一条 42% 高度的横带，该曲封面标题在最顶部（y<76）恰好被裁掉，剩下的天空/海面渐变接近纯色；② `pWash = 0x50FFF8EF`（31% 米白，为让 shell 叠印黑字在深色封面上可读）进一步把低对比画面拉平。探针已全部删除（`grep CoverProbe` 0 残留），工作区干净。
 - 状态：**已合并、已推送，未发版**。`master` = `3c5f085` = origin/master；APK 未改版本号（仍 20290），仅用于装机验证。
+
+---
+
+**2026-12-01 续七十五：磁带标签区提亮遮罩改为按封面亮度自适应（未发版）**
+
+- 触发：续七十四确认「浅色封面在磁带形态看着像没有封面」后，用户选择「修，按亮度自适应」。
+- 实施（`d5ebac0`，仅 `CarCassetteView.kt` + `update.md`）：
+  - `setAlbumArt` 时把封面缩到 16×16 求平均相对亮度（`0.299R+0.587G+0.114B`），存 `artLuma`；换封面频率=切歌频率，成本可忽略。取整图平均而非标签区裁剪部分，避免「尺寸变化→裁剪区变化→遮罩跳动」的耦合。
+  - 新增 `washAlpha()`：`t=((0.72-luma)/0.72).coerceIn(0,1)`，`α=0x50*t`；亮度 ≥0.72 完全不叠，全黑用满 0x50，中间线性过渡（切歌不跳变）。常量 `WASH_MAX_ALPHA=0x50`、`WASH_LUMA_FULL=0.72f`。
+  - `createScaledBitmap` 尺寸相同时返回入参，`if (thumb !== src) thumb.recycle()` 防误回收封面。
+- 实测（MuMu，`CoverProbe` 临时打点）：该浅灰白封面 `luma=0.343` → `α` 由 `0x50` 降到 `0x29`；粉紫色封面（另一曲）磁带标签区**清晰显示**且 `B/HD/POSITION NORMAL/90` 黑字仍可读。
+- **诚实结论**：遮罩减半后该曲视觉改善有限——真正让它"看着空"的主因是**裁剪**（2.38:1 横带只取 42% 高度、`top=0.33` 把位于最顶部的专辑标题裁掉），不是遮罩。若要让这类封面更"有内容"，需要调 `top` 系数（0.33 → 约 0.15~0.2）或改裁策略，属视觉偏好，待用户决定。
+- 探针全部删除（`grep CoverProbe` 0 残留），`flutter analyze` 0 error，构建 exit 0，装机无异常。
+- 状态：已提交并推送（`d5ebac0` = origin/master），**未发版**；`update.md` 记为「## 未发布」段，下次发版时改为版本号。
