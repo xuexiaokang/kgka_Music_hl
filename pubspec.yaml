@@ -1,7 +1,7 @@
 name: kgka_music_hl
 description: "the best music application"
 publish_to: 'none'
-version: 2026.12.01+20290
+version: 2026.12.01+20291
 
 environment:
   sdk: ^3.11.5
