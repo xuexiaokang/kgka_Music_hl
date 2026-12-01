@@ -1532,3 +1532,18 @@ flutter analyze --no-fatal-infos --no-fatal-warnings
 - 探针全部删除（`grep CoverProbe` 0 残留），`flutter analyze` 0 error，构建 exit 0，装机无异常。
 - 状态：已提交并推送（`d5ebac0` = origin/master），**未发版**；`update.md` 记为「## 未发布」段，下次发版时改为版本号。
 - 补充（同日 20:00）：上游合并的 **6 处冲突**整理为 `docs/merge-2026-12-01-upstream-sync.md`（用 `git merge-file --diff3` 还原三方原文，逐条给「本 fork 版 / 上游版 / 合并结果 / 取舍理由 / 影响」）。其中 **C1 已实测**：`_settlePreviousTrackRms()` 本地命中 0.87–1.60 ms、网络路径 1.30 ms，占整次换源（541–1098 ms）的 0.12–0.3%；`isPreparing` 提前量本地约 1 ms、网络路径约 0.4 s（UI 表现仅为歌词文案更早从「暂无歌词」切到「正在准备音乐...」）；并发重复结算无脏数据（原生 `consumeTrackRms()` 取走即清零，第二次 `samples=0` 直接 return）；连点时 436 ms 排队归因上游 `_serializeSourceChange` 的 `await previous`，与 C1 无关。遮罩按用户决定暂不动（`top` 系数仍 0.33）。
+
+---
+
+**2026-12-01 续七十六（发版）：v2026.12.01+20291，复用 v2026.12.01 Release 换包**
+
+- 触发：用户「update.md 先改成版本号再发版」。今天已发过 `v2026.12.01+20290`，同日第二版。**版本号策略由用户拍板：`2026.12.01+20291` + 复用旧 Release**（不新建 tag、不新建 Release，只换资产 + 改标题正文）。
+- `update.md`：删除 `## 未发布` 段，把「磁带标签区遮罩按封面亮度自适应」并入 `## v2026.12.01` 段首条。**不能新建第二个 `## v2026.12.01` 标题**——`about_page.dart:28` 用 `ChangelogVersion.parse` 按 `## ` 分段，同版本号会出现两个条目。
+- 版本号：`pubspec.yaml` `2026.12.01+20290` → `+20291`；`app_config.dart` 的 `appVersionCode` 20290 → 20291（`appVersion` 保持 `2026.12.01`）。
+- 代码改动无新增：仅 `d5ebac0`（`CarCassetteView.kt` 遮罩亮度自适应 + `update.md`）。本版提交 `b5fb13e` 只含版本号与 update.md 归档。
+- 构建：`scripts\build-android.bat` exit 0（1m09s）；`aapt2` = versionCode **20291** / versionName **2026.12.01** / minSdk 26；`apksigner` 正式证书 SHA-256 `76a87e47…c750`（与历史一致，可覆盖安装）。
+- APK：32,279,463 B / md5 `3d4ca82565debbb5e9e8c5feb30f52cd` / sha256 `34cb2ffe3762b7879a58e4600673a176c61885a356dc166dfefafe478734fdf5`。
+- Release 操作（GitHub API）：`GET /releases/tags/v2026.12.01` → id `464527902`，旧资产 `ka-music-v2026.12.01-20290.apk`(816661566) → **先上传新资产** `ka-music-v2026.12.01-20291.apk`(817272440) 成功后再 `DELETE` 旧资产（避免中间态无可下载包）→ `PATCH /releases/464527902` 改 name 为 `v2026.12.01+20291 · 车机切换提速、内存治理与磁带遮罩修正`、body 取 update.md 该段 + 一行「同日第二版」说明（1019 字符）。
+- 线上校验：`GET /releases/tags/v2026.12.01` 资产仅 1 个、size 与本地一致、`state=uploaded`；`GET /releases?per_page=3` 首位仍是 `v2026.12.01`（latest 未被破坏），`v2026.11.29` / `v2026.11.23` 保留。
+- 装机冒烟（MuMu 20291）：冷启动 → 切歌 → 车机全屏，磁带标签区显示封面图像、歌名/歌词/控制条正常，无 FATAL/OOM。
+- 状态：**已发版**（本地 `b5fb13e` = origin/master；远端 tag 仍 `v2026.12.01`，Release 内容已替换为 20291）。遮罩 `top` 系数仍 0.33，未动。
