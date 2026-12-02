@@ -1337,6 +1337,12 @@ MuMu 点击坐标换算（防再次踩坑）：MuMu 窗口 `nemuwin` 为 1366×7
 4. GitHub API 发布：`POST /repos/{o}/{r}/git/tags`（annotated，指向刚推的 commit）→ `POST /repos/{o}/{r}/git/refs` 建 `refs/tags/v<日期>` → `POST /repos/{o}/{r}/releases`（**必须带 markdown 正文**）→ 资产上传到 `uploads.github.com`。
 5. 若走 tag→CI 路线：CI 的 release 正文取自 `git tag -l --format='%(contents)'`，在浅克隆里会**退化成 commit message**；构建成功后必须再 `PATCH /repos/{o}/{r}/releases/{id}` 用本地 UTF-8 markdown 覆写正文。凡动过 tag 都要重跑构建 + 重刷正文。
 
+**Release 资产文件命名（2026-12-02 起）**：`jiujiu-music-v<versionName>-<versionCode>.apk`，例 `jiujiu-music-v2026.12.02-20292.apk`。
+
+- **不再使用 `ka-music-` 前缀**。历史资产（≤ v2026.12.01+20291）仍叫 `ka-music-…`，属已发布历史，不回改、不重传。
+- 只改「资产文件名」。**tag 名（`v<日期>`）、Release 标题、`applicationId`（`com.hoilai.mm.music`）、仓库名、构建脚本、APK 内部信息均不变**，故可正常覆盖安装、App 内检查更新与下载不受影响（更新走自有服务端下发 URL，不解析 GitHub 资产名）。
+- 同日多版换资产时，新旧文件名不同不影响「先传后删」流程。
+
 ---
 
 ## 7. Git 协作规范（2026-10-28 拍板，以此为准）
