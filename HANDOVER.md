@@ -1553,3 +1553,21 @@ flutter analyze --no-fatal-infos --no-fatal-warnings
 - 线上校验：`GET /releases/tags/v2026.12.01` 资产仅 1 个、size 与本地一致、`state=uploaded`；`GET /releases?per_page=3` 首位仍是 `v2026.12.01`（latest 未被破坏），`v2026.11.29` / `v2026.11.23` 保留。
 - 装机冒烟（MuMu 20291）：冷启动 → 切歌 → 车机全屏，磁带标签区显示封面图像、歌名/歌词/控制条正常，无 FATAL/OOM。
 - 状态：**已发版**（本地 `b5fb13e` = origin/master；远端 tag 仍 `v2026.12.01`，Release 内容已替换为 20291）。遮罩 `top` 系数仍 0.33，未动。
+
+---
+
+**2026-12-09 续七十七（同步上游）：合并 upstream/master 20 提交，6 处冲突按播放闸门映射解决**
+
+- 触发：用户「检查上游是否有更新」→ 确认有 20 提交后「可以合并，按映射逐处解冲突」。安全 tag `pre-merge-upstream-20261209` = `81b0a24`。
+- 上游 `2cfb596..f969285`：25 文件 +3509/−198。① PR #190 音频路由防误外放 B1–B9：新增 `playback_guard.dart`(395 行)/`audio_route_monitor.dart`(344 行)，`player_controller.dart` +467 行，统一闸门 `_guard.decide(origin, route)`，断连暂停持久化，MIUI pause/becomingNoisy 竞态修复；② PR #191 歌手全部专辑分页与搜索热搜开关：新增 `artist_albums_page.dart`/`artist_album_card.dart`/`search_ui_settings.dart`，`main.dart` 首帧前 `SearchUiSettings.instance.init()`。新增 `upstream/review/pr190-fix` 分支无额外提交。
+- 冲突 6 处 / 3 文件（预演 `git merge-tree --write-tree`，与实际一致）：
+  - **C1 `_startPlayback` 入口**：采用上游唯一闸门 `_guard.decide()`，删除 fork 的 `_resumeBlockedByDisconnect` / `_interruptionRequiresPause` 双守卫与 `allowDuringInterruption` 旁路。理由：保留会形成双闸门、复现上游正要修的 B1「点了没反应」；fork 的断连/打断语义已被 PlaybackGuard 三路状态覆盖。
+  - **C2 `togglePlay`**：上游删掉 `allowDuringInterruption` 参数、改为 `PlayOrigin origin`；fork「用户点播放越过打断态」改由 `origin: origin` + 闸门 I3/I4 表达。
+  - **C3 `_handleManualPlay`（关键映射）**：`_guard.recordUserPlay()` **+ `_guard.clearFocus()`**。前者清断连/用户暂停挂起；后者不可省——上游 `decide(userTap)` 在 transient 焦点下返回 defer，而 fork 修复的是「焦点只收到 begin、end 丢失 → 用户点播放没反应」。`clearFocus()` 是上游为「用户重新申请焦点」提供的出口。闸门 transient defer 规则未改，`playback_guard_test` 仍覆盖。fork 原清的三个布尔已无读者，不保留。
+  - **C4 `prepareRestoredSong` 文档**：合并 fork 的 `fromStart` 说明与上游的闸门说明。
+  - **C5/C6 `app_config.dart` / `pubspec.yaml`**：保留 fork 品牌名「九九音乐」与日期化版本 `2026.12.01+20291`，不采纳上游 `KA Music` / `3.4.0+340`。
+- **测试驱动修正**：首轮 `flutter test` **281 通过 / 1 失败**，失败项恰是 fork 回归用例 `manual play works after an interruption that never sends end`——暴露 C3 只写 `recordUserPlay()` 不足以解除 transient 焦点。补 `clearFocus()` 后 targeted 81 项、全量 **282 项全通过**。这是本轮唯一靠测试发现并纠正的映射遗漏。
+- 自动合并文件的语义核对：`settings_page.dart` 双方新增项共存（fork 的自定义 API 地址 + 上游热搜开关）；`test/audio_interruption_test.dart` fork 的 `errorStream` Fake 补齐与回归用例均保留；`music_api.dart` 的 `fetchAll` 全量分页语义保留。
+- 校验：`flutter analyze` 0 error（16 条历史 info/warning）、`flutter test` 282 项全过、`scripts\build-android.bat` exit 0。
+- 装机验证受限：MuMu 本次 adb 桥接异常（`vm not ready`，改用 `MuMuManager sh -v 0` 通道安装/启动），且重启后 `shared_prefs` 无登录 token，App 停在登录页。已确认冷启动到登录页渲染正常、无 FATAL；**首页/车机页/音频路由真机场景未能复验**，需用户登录后补测（闸门逻辑已由 81 项针对性单测覆盖）。
+- 状态：**已合并并推送**（merge commit `6e678a4`，`81b0a24..6e678a4`），**未发版**，版本号仍 `2026.12.01+20291`（与线上同号，下次发版须 +1 到 20292）。`pubspec.lock` 构建后已还原；工作区仅余未跟踪截图与日志。
