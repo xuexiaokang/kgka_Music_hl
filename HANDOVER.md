@@ -1571,3 +1571,24 @@ flutter analyze --no-fatal-infos --no-fatal-warnings
 - 校验：`flutter analyze` 0 error（16 条历史 info/warning）、`flutter test` 282 项全过、`scripts\build-android.bat` exit 0。
 - 装机验证受限：MuMu 本次 adb 桥接异常（`vm not ready`，改用 `MuMuManager sh -v 0` 通道安装/启动），且重启后 `shared_prefs` 无登录 token，App 停在登录页。已确认冷启动到登录页渲染正常、无 FATAL；**首页/车机页/音频路由真机场景未能复验**，需用户登录后补测（闸门逻辑已由 81 项针对性单测覆盖）。
 - 状态：**已合并并推送**（merge commit `6e678a4`，`81b0a24..6e678a4`），**未发版**，版本号仍 `2026.12.01+20291`（与线上同号，下次发版须 +1 到 20292）。`pubspec.lock` 构建后已还原；工作区仅余未跟踪截图与日志。
+
+---
+
+**2026-12-20 续七十八（同步上游）：合并 upstream 5.0.0 破坏性大版本，18 文件 / 48 冲突逐处融合**
+
+- 触发：用户「从上游获取代码」→ 确认 `42132ff..ea7cb25`（150+ 提交、386 文件 +30728/−23894、新增 tag `v4.0.0`）后拍板「逐处解冲突完整合并」+「失败时接受降级方案（保留 fork 核心）」；另拍板 `update.md` 取 fork 日志、上游日志存 docs。
+- 先出 `docs/merge-plan-2026-12-20.md` 逐处方案再动手。预演 `git merge-tree --write-tree` 得 18 处冲突，实际一致。上游为**破坏性大版本**：3.4.0→5.0.0（code 500）、Levyra/BitChord 全面 UI 重构、`_order` 队列架构（排序器/待播/历史分离）、音质策略（`_decideQuality`/`_currentActualBr`/实际码率降级）、下载调度器与队列快照、桌面小部件、Linux/MPRIS、HarmonyOS 内置字体。
+- **冲突处理**（详见 `docs/merge-2026-12-20-upstream-sync.md`）：
+  - 保留 fork：九九音乐品牌、日期化版本 `2026.12.01+20291`、AGC 响度均衡、车机原生播放器 handoff、播放闸门、150MB 有损缓存、`update.md` 九九音乐日志、fork 两行标题自适应。
+  - 接纳上游：`_order` 队列架构、音质策略 tuple 返回、下载调度器恢复链、深链搜索/小部件开播放页、横屏分栏/下拉拖拽、歌词视图重构、热搜固定开启（删 fork 开关 UI）、下载摘要 channel、无损缓存池。
+  - 互补融合：`music_models.dart` 的 `volumeDb`/`volumePeakDb` 与 `actualBr`/`actualFormat` 并存；`player_controller.dart` 11 块把 fork AGC/车机插队/闸门 `clearFocus()` 接到上游架构；`MainActivity.kt`/`.gitignore`/`app_shell.dart` 两边注册代码都保留。
+- **关键坑（务必记住）**：
+  1. 取 fork 的 `pubspec.yaml` 会丢上游 4 个新依赖（`connectivity_plus`/`just_audio_media_kit`/`media_kit_libs_linux`/`audio_service_mpris`）→ 必须补声明再 `flutter pub get`，否则 30 个编译错误里一半是依赖缺失。
+  2. `music_api.dart` 两难：取 fork 缺上游新 API（`userPlaylistsAll`/`reportListeningTime` 等，20+ 错）；取上游缺 `albumSongs(fetchAll)`（4 处调用依赖）。**最终以上游为底补回 `fetchAll` 参数**。
+  3. 上游 `lib/models/playback_state.dart` 其实是从 fork 的 `player_controller.dart` **抽走的**（`PlaybackMode`/`QueueOrigin`/`parseSavedPosition`/`resolvePositionRecord`/`mergeRebuiltQueue`），player_controller 顶部重复定义必须删、改为 `export`；export 语句须放 import 区，否则 `directive_after_declaration`。
+  4. `car_left_player_panel.dart` / `playlist_detail_page.dart` **不能整取 fork 品牌版**——上游对它们是功能性重构（队列交互/队列定位），整取 fork 会让上游队列测试失败；正确做法是取上游版、只把品牌文字改回「九九音乐」。
+  5. 合并会丢 fork 符号：`_playbackFileCheckTimeout`（补回常量）、`isCarLayout`（补回 build 内定义）、`_restoreDuckedVolume` 整个 ducking 体系（上游已用 `_session.setDucking` 替代，取上游）；`player_page.dart` 两个 `initState` 撞车需合并方法体；`_playStep` 里依赖 `preservePersonalFmSession`/`_isSameQueue` 的 FM 结算段因上游签名变更而删（交 `_order`/`_leaveFm`），但 `_settlePreviousTrackRms()` 必须保留。
+  6. 上游新增测试的 `_Player extends Fake implements AudioPlayer` mock 未实现 fork 独有的 `audioPlayer.errorStream` → `UnimplementedError`；在 fork 构造函数订阅处加 try-catch 防御（真机无影响）。
+- 校验：`flutter analyze` **0 error**（16 项既有 info/warning）；`flutter test --concurrency=1` **593 通过 / 2 失败**；`flutter build apk --release` exit 0（31.5MB）。核心回归全过：播放闸门 97 项、队列定位 7 项、播完切歌 3 项、AGC 响度链路。
+- **2 个失败均为上游新增测试 vs fork 核心特性的预期差异，非回归**（按降级预案保留 fork 行为，未改 fork 核心去迎合测试）：① `player_interaction_test`「车机歌词跳转」期望 `carMode: true` 下渲染 Flutter `LyricView`，而 fork 车机交给原生 CarPlayerActivity；② `source_change_queue_test`「无损空地址逐级降级」期望恰好 3 次请求，fork 的 AGC 响度预热 `_warmLoudnessMetadata` 会额外补拉一次音源。
+- 状态：**已合并、已推送，未发版**。merge commit `30b29b1` + 本记录；`origin/master` 由 `ecf92ad` 推进到本记录提交（一次推送带入 160 个提交，含上游 150+ 提交历史）。版本号仍 `2026.12.01+20291`（与线上同号），**下次发版须 +1 到 `2026.12.02+20292`**，资产名按 §6 规范用 `jiujiu-music-v2026.12.02-20292.apk`。工作区仅余未跟踪截图与日志。
