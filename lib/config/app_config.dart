@@ -8,6 +8,8 @@ class AppConfig {
   static const appVersionCode = '20291';
 
   static const _defaultApiBaseUrl = 'https://music.api.hoilai.cn';
+  // 网易云的路由和鉴权独立，不能沿用酷狗主站的服务器设置或会话。
+  static final neteaseApi = Uri.parse('https://wyy.music.api.hoilai.cn');
   static const _customBaseUrlKey = 'settings.custom_api_base_url';
 
   static const apiBaseUrl = String.fromEnvironment(
@@ -35,6 +37,11 @@ class AppConfig {
   /// 2026-11-25 资源体检后由 300MB 收紧到 150MB：实测缓存顶到上限、占磁盘大头，
   /// 而项目是边播边下在线流，保留 300MB 换来的离线续听收益有限。
   static const playCacheMaxBytes = 150 * 1024 * 1024; // 150MB
+
+  /// 无损播放缓存独立预算（P2）。无损单曲 30~50MB，与有损共用缓存池
+  /// 会把有损缓存挤空，因此单独给一池、独立淘汰。
+  /// 注：上游原值为 800MB，本 fork 沿用其独立池设计，容量保持上游默认。
+  static const playLosslessCacheMaxBytes = 800 * 1024 * 1024; // 800MB
 
   /// 下载并发数
   static const maxConcurrentDownloads = 3;

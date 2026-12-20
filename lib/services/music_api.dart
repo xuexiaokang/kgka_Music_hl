@@ -9,6 +9,12 @@ import '../models/app_version.dart';
 import '../models/music_models.dart';
 import 'qq_playlist_service.dart';
 
+/// 写入可能已生效。界面不能提示直接重试或当作明确拒绝。
+class PlaylistWriteUnconfirmed extends ApiException {
+  PlaylistWriteUnconfirmed({super.statusCode})
+    : super('未能确认歌单操作结果，请先刷新歌单再决定是否重试');
+}
+
 class MusicApi {
   MusicApi(this._client);
 
@@ -21,9 +27,7 @@ class MusicApi {
 
   void setSession(LoginSession? session) {
     if (session == null) {
-      _client.token = null;
-      _client.t1 = null;
-      _client.sessionId = null;
+      _client.clearSession();
       return;
     }
     _client.token = session.token;
@@ -138,9 +142,54 @@ class MusicApi {
     return UserProfile.fromJson(json);
   }
 
+  /// 当前用户歌单（单页）。
+  ///
+  /// 只取一页；需要完整列表（自建 + 收藏可能超过 100 条）请用
+  /// [userPlaylistsAll]。
   Future<List<PlaylistSummary>> userPlaylists({
     int page = 1,
     int pageSize = 30,
+  }) async {
+    final playlists = await _fetchUserPlaylistsPage(
+      page: page,
+      pageSize: pageSize,
+    );
+    return _orderUserPlaylistsForDisplay(playlists);
+  }
+
+  /// 拉取当前用户的全部歌单（自动翻页）。
+  ///
+  /// 酷狗 `/user/playlist` 单页最多 100 条；歌单较多的账号超过一页时，只取
+  /// 第一页会表现为「自建歌单同步不全」（issue #209）。这里按页拉取直到某页
+  /// 不足 [pageSize] 或没有新条目（服务端忽略 page 参数时避免死循环），
+  /// 合并去重后再统一排序——排序必须放在合并之后，否则每页各自反转会乱序。
+  Future<List<PlaylistSummary>> userPlaylistsAll({
+    int pageSize = 100,
+    int maxPages = 10,
+  }) async {
+    final all = <PlaylistSummary>[];
+    final seenIds = <String>{};
+    for (var page = 1; page <= maxPages; page++) {
+      final items = await _fetchUserPlaylistsPage(
+        page: page,
+        pageSize: pageSize,
+      );
+      if (items.isEmpty) break;
+      var added = 0;
+      for (final item in items) {
+        if (seenIds.add(item.id)) {
+          all.add(item);
+          added++;
+        }
+      }
+      if (items.length < pageSize || added == 0) break;
+    }
+    return _orderUserPlaylistsForDisplay(all);
+  }
+
+  Future<List<PlaylistSummary>> _fetchUserPlaylistsPage({
+    required int page,
+    required int pageSize,
   }) async {
     final json = asMap(
       await _client.get('/user/playlist', {'page': page, 'pagesize': pageSize}),
@@ -176,10 +225,9 @@ class MusicApi {
         )
         .where((item) => item.id.isNotEmpty)
         .toList();
-    final orderedPlaylists = _orderUserPlaylistsForDisplay(playlists);
     _debugPlaylistLogObject(
       'parsed item fields',
-      orderedPlaylists
+      playlists
           .map(
             (item) => {
               'title': item.title,
@@ -200,7 +248,7 @@ class MusicApi {
           )
           .toList(),
     );
-    return orderedPlaylists;
+    return playlists;
   }
 
   Future<List<PlaylistSummary>> recommendedPlaylists({
@@ -234,6 +282,7 @@ class MusicApi {
   }) async {
     final hasPlaybackFeedback =
         hash != null || songId != null || playtime != null;
+    final generation = _client.sessionGeneration;
     final raw = await _client.get('/personal/fm', {
       'mode': 'normal',
       'songPoolId': 0,
@@ -246,6 +295,7 @@ class MusicApi {
         'remainSongCnt': 0,
       },
     });
+    if (generation != _client.sessionGeneration) throw ApiException('会话已切换');
     final json = asMap(raw);
     final songs = <Song>[];
     final identities = <String>{};
@@ -454,12 +504,14 @@ class MusicApi {
 
   /// 获取服务端继续播放信息。
   Future<LatestListenResult> latestListenSongs({int pageSize = 30}) async {
+    final generation = _client.sessionGeneration;
     final json = asMap(
       await _client.post(
         '/lastest/songs/listen',
         query: {'pagesize': pageSize},
       ),
     );
+    if (generation != _client.sessionGeneration) throw ApiException('会话已切换');
     return LatestListenResult.fromJson(asMap(json['data']));
   }
   Future<VipReceiveHistory> vipReceiveHistory() async {
@@ -477,8 +529,44 @@ class MusicApi {
     return UpgradeVipResult.fromJson(json);
   }
 
-  Future<void> addListeningTime() async {
-    await _client.post('/listen/timeadd');
+  /// 查询服务端听歌等级累计时长（秒）。
+  ///
+  /// `POST /listen/timeadd` 不带参数时为查询模式，返回 `data.d_sec`
+  /// 即服务端累计听歌秒数，用于上报时的基线。未登录或响应无效时返回 null。
+  Future<int?> listeningGradeSeconds() async {
+    final json = asMap(await _client.postEnvelope('/listen/timeadd'));
+    if (!_gradeResponseAccepted(json)) return null;
+    final data = asMap(json['data']);
+    final raw = data['d_sec'];
+    final seconds = raw is num ? raw.toInt() : asInt(raw);
+    if (seconds == null || seconds < 0) return null;
+    return seconds;
+  }
+
+  /// 上报本次新增听歌时长（上报模式）。
+  ///
+  /// `d_sec` 为服务端基线累计秒数，`diff_sec` 为本次新增秒数，两者必须同时
+  /// 传入才会进入上报模式。返回服务端是否接受本次入账。
+  Future<bool> reportListeningTime({
+    required int baselineSeconds,
+    required int deltaSeconds,
+  }) async {
+    final json = asMap(
+      await _client.postEnvelope(
+        '/listen/timeadd',
+        query: {'d_sec': baselineSeconds, 'diff_sec': deltaSeconds},
+      ),
+    );
+    return _gradeResponseAccepted(json);
+  }
+
+  bool _gradeResponseAccepted(Map<String, dynamic> json) {
+    if (json.isEmpty) return false;
+    final status = asInt(json['status']);
+    if (status != null && (status == 0 || status >= 400)) return false;
+    final errorCode = asInt(json['error_code']) ?? asInt(json['errcode']);
+    if (errorCode != null && errorCode != 0) return false;
+    return true;
   }
 
   Future<AppVersionInfo> latestAppVersion(AppUpdatePlatform platform) async {
@@ -690,19 +778,20 @@ class MusicApi {
     String id, {
     int page = 1,
     int pageSize = 30,
-    bool fetchAll = false,
+    bool fetchAll = false, // fork：专辑详情取全部歌曲
   }) async {
     // 两种调用语义并存（合并上游时保留双方行为）：
     //  - fetchAll: true  → 取该专辑全部歌曲（本 fork 的专辑详情页在用）
     //  - pageSize 超上限 → 按上限分页聚合到 pageSize 首（上游「播放全部」在用）
     final target = fetchAll ? null : pageSize;
+    // `/album/songs` 对 pagesize 有上限（超过约 50 直接返回空数组），
+    // 所以大页请求要拆成多次小页聚合，否则专辑详情会一首歌都拿不到。
+    // album_audio_id 的补查在 albumSongPage 内按页完成，这里不再重复。
     if (target != null && target <= _albumSongsMaxPageSize) {
       final songPage = await albumSongPage(id, page: page, pageSize: target);
       return songPage.songs;
     }
-    // `/album/songs` 对 pagesize 有上限（超过约 50 直接返回空数组），
-    // 所以大页请求必须拆成多次小页聚合，否则专辑详情会一首歌都拿不到。
-    // album_audio_id 的补查在 albumSongPage 内按页完成，这里不再重复。
+
     final allSongs = <Song>[];
     var currentPage = page;
     while (true) {
@@ -711,18 +800,15 @@ class MusicApi {
         page: currentPage,
         pageSize: _albumSongsMaxPageSize,
       );
-      final songs = songPage.songs;
-      if (songs.isEmpty) break;
-      allSongs.addAll(songs);
+      if (songPage.songs.isEmpty) break;
+      allSongs.addAll(songPage.songs);
       if (songPage.rawItemCount < _albumSongsMaxPageSize) break;
       if (target != null && allSongs.length >= target) break;
       currentPage++;
-      if (currentPage > 100) break; // 安全上限，防止异常分页死循环
     }
-    if (target != null && allSongs.length > target) {
-      return allSongs.sublist(0, target);
-    }
-    return allSongs;
+    return target != null && allSongs.length > target
+        ? allSongs.sublist(0, target)
+        : allSongs;
   }
 
   /// 用 `/privilege/lite` 批量补上专辑歌曲的数字 `album_audio_id`。
@@ -1079,31 +1165,31 @@ class MusicApi {
       await _client.post(
         '/playlist/external/parse',
         body: {'sourceText': sourceText},
+        timeout: const Duration(minutes: 2),
       ),
     );
     return ExternalPlaylistParseResult.fromJson(json);
   }
 
   Future<void> createPlaylist(String name, {bool private = false}) async {
-    final result = await _client.post(
+    await _writePlaylist(
       '/playlist/create',
       query: {'name': name, 'type': private ? 1 : 0},
     );
-    _checkPlaylistMutation(result);
   }
 
   Future<void> collectPlaylist({
     required String name,
     required String globalCollectionId,
   }) async {
-    await _client.post(
+    await _writePlaylist(
       '/playlist/add',
       query: {'name': name, 'list_create_gid': globalCollectionId},
     );
   }
 
   Future<void> deletePlaylist(String listId) async {
-    await _client.post('/playlist/del', query: {'listid': listId});
+    await _writePlaylist('/playlist/del', query: {'listid': listId});
   }
 
   Future<void> addToPlaylist(String listId, Song song) async {
@@ -1112,21 +1198,59 @@ class MusicApi {
 
   Future<void> addSongsToPlaylist(String listId, List<Song> songs) async {
     if (songs.isEmpty) return;
-    final result = await _client.post(
+    await _writePlaylist(
       '/playlist/tracks/add',
       body: {'listId': listId, 'songs': songs.map(_songAddPayload).toList()},
     );
-    _checkPlaylistMutation(result);
   }
 
-  void _checkPlaylistMutation(dynamic result) {
-    final json = asMap(result);
-    if (asInt(json['status']) == 0 ||
-        json['success'] == false ||
-        (asInt(json['error_code']) ?? 0) != 0 ||
-        (json['code'] != null && ![0, 200].contains(asInt(json['code'])))) {
-      throw ApiException('歌单操作失败${_failureSuffix(json)}');
+  // 写入可能已落库，网络中断或 5xx 时不能自动重放。
+  Future<void> _writePlaylist(
+    String path, {
+    Map<String, Object?> query = const {},
+    Map<String, Object?>? body,
+  }) async {
+    final dynamic result;
+    try {
+      result = await _client.postEnvelope(
+        path,
+        query: query,
+        body: body,
+        retry: false,
+      );
+    } on http.ClientException {
+      throw PlaylistWriteUnconfirmed();
+    } on ApiException catch (error) {
+      if ((error.statusCode ?? 0) < 500) rethrow;
+      throw PlaylistWriteUnconfirmed(statusCode: error.statusCode);
     }
+
+    // 代理与音源可能各自返回状态。外层成功不代表内层也接受了写入。
+    var confirmed = false;
+    for (final value in [result, asMap(result)['data']]) {
+      if (value == false) throw ApiException('歌单操作失败');
+      if (value == true) confirmed = true;
+      if (value is! Map) continue;
+      final json = asMap(value);
+      final status = asInt(json['status']);
+      final code = asInt(json['code']);
+      final errorCode = asInt(json['error_code'] ?? json['errorCode']);
+      if ((json['status'] != null && status != 1) ||
+          json['success'] == false ||
+          (errorCode != null && errorCode != 0) ||
+          (json['code'] != null && code != 0 && code != 200)) {
+        throw ApiException('歌单操作失败${_failureSuffix(json)}');
+      }
+      if (status == 1 ||
+          json['success'] == true ||
+          errorCode == 0 ||
+          code == 0 ||
+          code == 200 ||
+          asString(json['listid']) != null) {
+        confirmed = true;
+      }
+    }
+    if (!confirmed) throw PlaylistWriteUnconfirmed();
   }
 
   Future<void> removeFromPlaylist(String listId, Song song) async {
@@ -1134,16 +1258,15 @@ class MusicApi {
   }
 
   Future<void> removeSongsFromPlaylist(String listId, List<Song> songs) async {
-    final fileIds = songs
-        .map((song) => song.id)
-        .where((id) => id.isNotEmpty)
-        .join(',');
-    if (fileIds.isEmpty) return;
-    final result = await _client.post(
+    if (songs.isEmpty) return;
+    if (songs.any((song) => song.id.trim().isEmpty)) {
+      throw ApiException('缺少歌单曲目标识，请刷新歌单');
+    }
+    final fileIds = songs.map((song) => song.id).join(',');
+    await _writePlaylist(
       '/playlist/tracks/del',
       query: {'listid': listId, 'fileids': fileIds},
     );
-    _checkPlaylistMutation(result);
   }
 
   Map<String, Object?> _songAddPayload(Song song) {
@@ -1254,35 +1377,47 @@ class MusicApi {
     return result;
   }
 
+  // 两个音源都可能用 HTTP 200 返回失败。先核对响应状态，再读取列表，
+  // 避免将拒绝、错误页或缺失字段当成正常的零命中。
+  List<dynamic> _searchItems(Object? response, String type) {
+    final data = unwrapData(response);
+    final nested = asMap(data)['result'];
+    final result = nested is Map ? nested : data;
+    for (final value in {response, data, result}) {
+      if (value is! Map) continue;
+      final status = asInt(value['status']);
+      final code = asInt(value['code']);
+      final error = asInt(
+        value['error_code'] ?? value['errorCode'] ?? value['errcode'],
+      );
+      if (status == 0 ||
+          (status ?? 0) >= 400 ||
+          (code ?? 0) >= 300 ||
+          (error ?? 0) != 0 ||
+          value['success'] == false) {
+        throw ApiException('搜索服务暂时不可用');
+      }
+    }
+    if (result is List) return result;
+    final json = asMap(result);
+    final items = json['${type}s'] ?? json[type] ?? json['lists'];
+    if (items is List) return items;
+    if (asInt(json['${type}Count'] ?? json['total']) == 0) return const [];
+    throw const FormatException('缺少搜索结果列表');
+  }
+
   Future<List<Song>> searchSongs(
     String keywords, {
     int page = 1,
     int pageSize = 30,
   }) async {
-    final raw = await _client.get('/search', {
+    final raw = await _client.getEnvelope('/search', {
       'keywords': keywords,
       'page': page,
       'pagesize': pageSize,
       'type': 'song',
     });
-    if (kDebugMode) {
-      debugPrint('[九九音乐][search] keywords="$keywords"');
-      debugPrint('[九九音乐][search] raw type: ${raw.runtimeType}');
-      if (raw is List) {
-        debugPrint('[九九音乐][search] list length: ${raw.length}');
-      } else if (raw is Map) {
-        debugPrint('[九九音乐][search] map keys: ${raw.keys.toList()}');
-      }
-    }
-    // API returns either a plain array or { songs: [...] }
-    final List songs;
-    if (raw is List) {
-      songs = raw;
-    } else {
-      final json = asMap(raw);
-      songs = asList(json['songs'] ?? json['song'] ?? json['lists']);
-    }
-    return songs
+    return _searchItems(raw, 'song')
         .whereType<Map<String, dynamic>>()
         .map(Song.fromSearch)
         .where((song) => song.hash.isNotEmpty)
@@ -1297,21 +1432,13 @@ class MusicApi {
     int page = 1,
     int pageSize = 30,
   }) async {
-    final raw = await _client.get('/search', {
+    final raw = await _client.getEnvelope('/search', {
       'keywords': keywords,
       'page': page,
       'pagesize': pageSize,
       'type': 'album',
     });
-    // API returns either a plain array or { albums: [...] }
-    final List albums;
-    if (raw is List) {
-      albums = raw;
-    } else {
-      final json = asMap(raw);
-      albums = asList(json['albums'] ?? json['album'] ?? json['lists']);
-    }
-    return albums
+    return _searchItems(raw, 'album')
         .whereType<Map<String, dynamic>>()
         .map(ArtistAlbum.fromJson)
         .where((album) => album.id.isNotEmpty)
@@ -1362,7 +1489,7 @@ class MusicApi {
 
     final dynamic raw;
     try {
-      final uri = Uri.parse('https://wyy.music.api.hoilai.cn').replace(
+      final uri = AppConfig.neteaseApi.replace(
         queryParameters: {'id': songId, 'br': '$br'},
         path: '/song/url',
       );
@@ -1452,7 +1579,12 @@ class MusicApi {
       );
     }
 
-    return NeteaseSongUrlResult.success(PlayUrl(url: url, hash: song.hash));
+    return NeteaseSongUrlResult.success(PlayUrl(
+      url: url,
+      hash: song.hash,
+      actualBr: asInt(item['br']),
+      actualFormat: asString(item['type']),
+    ));
   }
 
   /// 网易云音频 CDN 允许的域名后缀。
@@ -1512,7 +1644,7 @@ class MusicApi {
     int limit = 30,
     int offset = 0,
   }) async {
-    final baseUri = Uri.parse('https://wyy.music.api.hoilai.cn');
+    final baseUri = AppConfig.neteaseApi;
 
     // 1. 搜索获取歌曲 ID
     final searchUri = baseUri.replace(
@@ -1524,33 +1656,31 @@ class MusicApi {
         'type': '1',
       },
     );
-    final searchResponse = await _client.getRaw(searchUri);
-    final searchJson = asMap(searchResponse);
-    final rawSongs = asList(searchJson['result'] is Map
-        ? asMap(searchJson['result'])['songs']
-        : searchJson['songs']);
-    final ids = rawSongs
+    final searchResponse = await _client.getRawEnvelope(searchUri);
+    final matches = _searchItems(searchResponse, 'song');
+    if (matches.isEmpty) return const [];
+    final ids = matches
         .whereType<Map>()
         .map((item) => asInt(asMap(item)['id']))
         .whereType<int>()
         .where((id) => id > 0)
         .toList();
-    if (ids.isEmpty) return const [];
+    if (ids.isEmpty) throw const FormatException('缺少网易云歌曲 ID');
 
     // 2. 批量获取歌曲详情
     final detailUri = baseUri.replace(
       path: '/song/detail',
       queryParameters: {'ids': ids.join(',')},
     );
-    final detailResponse = await _client.getRaw(detailUri);
-    final detailJson = asMap(detailResponse);
-    final songsList = asList(detailJson['songs']);
-
-    return songsList
+    final detailResponse = await _client.getRawEnvelope(detailUri);
+    final songs = _searchItems(detailResponse, 'song')
         .whereType<Map<String, dynamic>>()
-        .map((item) => NetEaseSong.fromJson(item).toSong())
-        .where((song) => song.hash.isNotEmpty)
+        .map(NetEaseSong.fromJson)
+        .where((song) => song.id > 0)
+        .map((song) => song.toSong())
         .toList();
+    if (songs.isEmpty) throw const FormatException('缺少网易云歌曲详情');
+    return songs;
   }
 
   Future<List<LyricLine>> lyrics(Song song) async {
@@ -1585,7 +1715,7 @@ class MusicApi {
         : song.hash.replaceFirst('ne_', '');
     if (neteaseId.isEmpty) return const [];
     try {
-      final uri = Uri.parse('https://wyy.music.api.hoilai.cn').replace(
+      final uri = AppConfig.neteaseApi.replace(
         path: '/lyric',
         queryParameters: {'id': neteaseId},
       );
@@ -2376,7 +2506,7 @@ void _debugLyricLog(String message) {
   if (!AppConfig.debugLyrics || !kDebugMode) {
     return;
   }
-  debugPrint('[九九音乐][lyrics] $message');
+  debugPrint('[KA Music][lyrics] $message');
 }
 
 void _debugLyricLogObject(String label, Object? value) {
@@ -2391,13 +2521,13 @@ void _debugLyricContent(String label, String content) {
   if (!AppConfig.debugLyrics || !kDebugMode) {
     return;
   }
-  debugPrint('[九九音乐][lyrics] ==== $label ====');
+  debugPrint('[KA Music][lyrics] ==== $label ====');
   const chunkSize = 1800;
   for (var start = 0; start < content.length; start += chunkSize) {
     final end = (start + chunkSize).clamp(0, content.length);
     debugPrint(content.substring(start, end));
   }
-  debugPrint('[九九音乐][lyrics] ==== end $label ====');
+  debugPrint('[KA Music][lyrics] ==== end $label ====');
 }
 
 void _debugPlaylistLogObject(String label, Object? value) {
@@ -2405,13 +2535,13 @@ void _debugPlaylistLogObject(String label, Object? value) {
     return;
   }
   final text = const JsonEncoder.withIndent('  ').convert(value);
-  debugPrint('[九九音乐][playlists] ==== $label ====');
+  debugPrint('[KA Music][playlists] ==== $label ====');
   const chunkSize = 1800;
   for (var start = 0; start < text.length; start += chunkSize) {
     final end = (start + chunkSize).clamp(0, text.length);
     debugPrint(text.substring(start, end));
   }
-  debugPrint('[九九音乐][playlists] ==== end $label ====');
+  debugPrint('[KA Music][playlists] ==== end $label ====');
 }
 
 void _debugArtistLogObject(String label, Object? value) {
@@ -2419,13 +2549,13 @@ void _debugArtistLogObject(String label, Object? value) {
     return;
   }
   final text = const JsonEncoder.withIndent('  ').convert(value);
-  debugPrint('[九九音乐][artist] ==== $label ====');
+  debugPrint('[KA Music][artist] ==== $label ====');
   const chunkSize = 1800;
   for (var start = 0; start < text.length; start += chunkSize) {
     final end = (start + chunkSize).clamp(0, text.length);
     debugPrint(text.substring(start, end));
   }
-  debugPrint('[九九音乐][artist] ==== end $label ====');
+  debugPrint('[KA Music][artist] ==== end $label ====');
 }
 
 

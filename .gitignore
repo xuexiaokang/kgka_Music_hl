@@ -21,7 +21,7 @@ migrate_working_dir/
 # The .vscode folder contains launch configuration and tasks you configure in
 # VS Code which you may wish to be included in version control, so this line
 # is commented out by default.
-#.vscode/
+.vscode/
 
 # Flutter/Dart/Pub related
 **/doc/api/
@@ -71,3 +71,6 @@ pkkuwo/
 
 # 根目录历史 APK（已停止跟踪，仅本地保留，勿再入库）
 /*.apk
+
+# WorkBuddy AI 工作区数据
+.workbuddy-ai/

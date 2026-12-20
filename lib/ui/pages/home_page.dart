@@ -45,6 +45,7 @@ class HomePage extends StatefulWidget {
     required this.localMusic,
     this.sectionIndex = 0,
     this.onTabSwitch,
+    this.onSwitchToMyTab,
   });
 
   final MusicApi api;
@@ -56,6 +57,8 @@ class HomePage extends StatefulWidget {
   final LocalMusicController localMusic;
   final int sectionIndex;
   final ValueChanged<int>? onTabSwitch;
+  /// 上游 5.0.0 车机布局接口：切到「我的」页。与 onTabSwitch?.call(0) 语义等价。
+  final VoidCallback? onSwitchToMyTab;
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -648,6 +651,7 @@ class _HomePageState extends State<HomePage> {
                           onSectionChanged: (value) {
                             if (value == -1) {
                               widget.onTabSwitch?.call(0); // Switch to My tab
+                              widget.onSwitchToMyTab?.call();
                             } else {
                               if (_sectionIndex == value &&
                                   _scrollController.hasClients &&

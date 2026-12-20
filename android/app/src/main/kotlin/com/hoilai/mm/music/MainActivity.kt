@@ -31,12 +31,16 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import io.flutter.plugin.common.StandardMethodCodec
+import com.hoilai.mm.music.widget.BaseMusicWidgetProvider
+import com.hoilai.mm.music.widget.WidgetStateStore
 import com.ryanheise.audioservice.AudioServiceActivity
 import com.hchen.superlyricapi.SuperLyricHelper
 import com.hchen.superlyricapi.SuperLyricData
 import com.hchen.superlyricapi.SuperLyricLine
 import com.hchen.superlyricapi.SuperLyricWord
 import java.io.File
+import java.security.MessageDigest
 import kotlin.math.abs
 
 class MainActivity : AudioServiceActivity() {
@@ -104,6 +108,7 @@ class MainActivity : AudioServiceActivity() {
     private val agcMeasurement = Visualizer.MeasurementPeakRms()
     private var pendingPermissionResult: MethodChannel.Result? = null
     private var deepLinkChannel: MethodChannel? = null
+    private var widgetChannel: MethodChannel? = null
     private var initialDeepLink: String? = null
 
     companion object {
@@ -199,6 +204,39 @@ class MainActivity : AudioServiceActivity() {
         // 传输事件经 ka.car_player/flutter 回传 Dart。
         CarPlayerBridge.init(this, flutterEngine.dartExecutor.binaryMessenger)
 
+        // 摘要计算和磁盘读取都在后台队列执行。只向 Dart 返回 32 字节的结果。
+        val messenger = flutterEngine.dartExecutor.binaryMessenger
+        MethodChannel(
+            messenger,
+            "kgka_music_hl/download_digest",
+            StandardMethodCodec.INSTANCE,
+            messenger.makeBackgroundTaskQueue()
+        ).setMethodCallHandler { call, result ->
+            if (call.method != "sha256") {
+                result.notImplemented()
+                return@setMethodCallHandler
+            }
+            val path = call.arguments as? String
+            if (path.isNullOrBlank()) {
+                result.error("invalid_path", "Missing audio path", null)
+                return@setMethodCallHandler
+            }
+            try {
+                val sha256 = MessageDigest.getInstance("SHA-256")
+                File(path).inputStream().use { input ->
+                    val buffer = ByteArray(256 * 1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        sha256.update(buffer, 0, count)
+                    }
+                }
+                result.success(sha256.digest())
+            } catch (error: Exception) {
+                result.error("digest_failed", error.javaClass.simpleName, null)
+            }
+        }
+
         deepLinkChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "kgka_music_hl/deep_link"
@@ -216,6 +254,26 @@ class MainActivity : AudioServiceActivity() {
         intent?.dataString?.let {
             if (it.startsWith("kgka://")) {
                 initialDeepLink = it
+            }
+        }
+
+        // 桌面小部件状态同步：Flutter 推送当前歌曲/播放态/封面/收藏。
+        widgetChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "kgka_music_hl/widget"
+        ).apply {
+            setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "update" -> {
+                        val args = call.arguments as? Map<*, *>
+                        if (args != null) {
+                            WidgetStateStore.save(this@MainActivity, args)
+                            BaseMusicWidgetProvider.updateAll(this@MainActivity)
+                        }
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
             }
         }
 
