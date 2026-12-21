@@ -1605,4 +1605,4 @@ flutter analyze --no-fatal-infos --no-fatal-warnings
   3. `car_player_service.dart` `_styles()`：`baseColor`/`transColor` 由 `0x57FFFFFF`/`0x3DFFFFFF` 改为 `0xFFFFFFFF`（只传色相，透明度由原生决定），并补注释。
 - 对比度实测（WCAG 相对亮度公式）：深黑封面 **6.52:1**（旧 2.99）、默认渐变 **7.08:1**（旧 3.11）、中灰封面 6.82:1、浅灰 5.74:1、白封面中段 4.99:1（顶部 scrim 最薄处 2.59:1 由 0.72 黑阴影补足）。层次：高亮 1.0 ＞ 当前行未唱/非高亮 0.54~0.80 ＞ 译文 0.41~0.61。
 - 验证：`scripts\build-android.bat`（pub get + analyze 0 error + build apk release）exit 0，Gradle 110.8s；APK 33,006,685 B（31.5MB）md5 `B6BB0B82C94E2DEEE22B898162F47582`，版本仍 `2026.12.01+20291`、正式证书 `76a87e47…c750`（未改号、仅测试包）；`pubspec.lock` 构建后已还原。`test/` 无对旧颜色常量的断言（grep 零命中）。
-- 状态：已提交并推送（commit 见 git log），**未发版**；`update.md` 记为 `## 未发布` 段（`about_page` 解析只认 `## vX.X`，不会展示「未发布」段，下次发版改为版本号即可）。
+- 状态：已提交并推送（`db3e20c`，`9890150..db3e20c`），**未发版**；`update.md` 记为 `## 未发布` 段（`about_page` 解析只认 `## vX.X`，不会展示「未发布」段，下次发版改为版本号即可）。
