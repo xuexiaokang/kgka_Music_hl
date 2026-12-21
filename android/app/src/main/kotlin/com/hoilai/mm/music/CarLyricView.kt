@@ -66,10 +66,22 @@ class CarLyricView @JvmOverloads constructor(
     private var lineGapDp = 16f
     private var paddingHorizontalDp = 24f
     private var paddingVerticalDp = 40f
-    private var baseColor = Color.argb(87, 255, 255, 255)     // 白 alpha .34
+    /** 非高亮行色相（仅 RGB）：实际 alpha 由 [applyPaints] 按背景亮度自适应算出。 */
+    private var baseTint = Color.WHITE
     private var activeColor = Color.WHITE
-    private var transBaseColor = Color.argb(61, 255, 255, 255)
+    /** 译文色相（仅 RGB），alpha 同由 [applyPaints] 算出且低于非高亮主行。 */
+    private var transTint = Color.WHITE
+    /** 实际绘制色（= 色相 + 自适应 alpha），绘制与上下渐隐 shader 共用。 */
+    private var baseColor = Color.WHITE
+    private var transBaseColor = Color.WHITE
     private var showTranslation = true
+
+    // ---- 背景自适应：非高亮行对比度 ----
+    // 背景 = 模糊封面 + 竖向黑色 scrim，封面明暗差异大：原固定 0.34 白字在深色底上
+    // 对比度仅约 3.0~3.1:1（勉强卡 WCAG 大字下限 3:1），浅色封面跌到约 2.2:1 几乎不可见。
+    // 改为按「背景有效亮度」在区间内插值 alpha，并叠加黑色文字阴影（深底轻、亮底重）：
+    //   高亮行 1.0 ＞ 当前行未唱 / 非高亮行 0.54~0.80 ＞ 译文 0.41~0.61（再叠阴影）。
+    private var backdropLuma = DEFAULT_BACKDROP_LUMA
 
     private var density = resources.displayMetrics.density
     private var spScale = resources.displayMetrics.scaledDensity
@@ -197,33 +209,65 @@ class CarLyricView @JvmOverloads constructor(
         return -1
     }
 
+    /**
+     * 统一应用样式，并按背景亮度推导非高亮行的实际颜色与文字阴影：
+     * - t = backdropLuma / BACKDROP_LUMA_FULL（0..1）：背景越亮越靠上限；
+     * - 非高亮行 alpha = lerp(BASE_ALPHA_DARK, BASE_ALPHA_BRIGHT, t)；
+     * - 译文 alpha = 非高亮行 × TRANS_ALPHA_RATIO（始终更轻，维持次级层次）；
+     * - 黑色文字阴影（半径/不透明度同随 t 递增）：深色底几乎不可见、不干扰，
+     *   复杂/浅色背景上给字形补暗色轮廓，补偿「透明度提升也压不住浅底」的对比缺口。
+     * 高亮行 [activeColor] 保持外部下发的纯白（层次顶端），同样叠阴影保证亮底可读。
+     */
     private fun applyPaints() {
+        val t = (backdropLuma / BACKDROP_LUMA_FULL).coerceIn(0f, 1f)
+        val baseAlpha = BASE_ALPHA_DARK + (BASE_ALPHA_BRIGHT - BASE_ALPHA_DARK) * t
+        baseColor = withAlpha(baseTint, baseAlpha)
+        transBaseColor = withAlpha(transTint, baseAlpha * TRANS_ALPHA_RATIO)
+        val shadowAlpha = SHADOW_ALPHA_DARK + (SHADOW_ALPHA_BRIGHT - SHADOW_ALPHA_DARK) * t
+        val shadowRadius =
+            (SHADOW_RADIUS_DARK_DP + (SHADOW_RADIUS_BRIGHT_DP - SHADOW_RADIUS_DARK_DP) * t) * density
+        val shadowDy = SHADOW_DY_DP * density
+        val shadowColor = Color.argb(
+            (shadowAlpha * 255f).roundToInt().coerceIn(0, 255), 0, 0, 0
+        )
+
         basePaint.apply {
             color = baseColor
             textSize = inactiveSizeSp * spScale
             isFakeBoldText = true
+            setShadowLayer(shadowRadius, 0f, shadowDy, shadowColor)
         }
         activeBasePaint.apply {
             color = baseColor
             textSize = activeSizeSp * spScale
             isFakeBoldText = true
+            setShadowLayer(shadowRadius, 0f, shadowDy, shadowColor)
         }
         activePaint.apply {
             color = activeColor
             textSize = activeSizeSp * spScale
             isFakeBoldText = true
+            setShadowLayer(shadowRadius, 0f, shadowDy, shadowColor)
         }
         transBasePaint.apply {
             color = transBaseColor
             textSize = translationSizeSp * spScale
             isFakeBoldText = false
+            setShadowLayer(shadowRadius, 0f, shadowDy, shadowColor)
         }
         transActivePaint.apply {
             color = activeColor
             textSize = translationSizeSp * spScale
             isFakeBoldText = false
+            setShadowLayer(shadowRadius, 0f, shadowDy, shadowColor)
         }
     }
+
+    /** 给色相（RGB）套上指定 alpha，得到 ARGB 绘制色。 */
+    private fun withAlpha(tint: Int, alpha: Float): Int = Color.argb(
+        (alpha * 255f).roundToInt().coerceIn(0, 255),
+        Color.red(tint), Color.green(tint), Color.blue(tint)
+    )
 
     // ------------------------------------------------------------------
     //  Dart -> Native 配置入口
@@ -236,13 +280,30 @@ class CarLyricView @JvmOverloads constructor(
         lineGapDp = (map["lineGapDp"] as? Number)?.toFloat() ?: lineGapDp
         paddingHorizontalDp = (map["paddingHorizontalDp"] as? Number)?.toFloat() ?: paddingHorizontalDp
         paddingVerticalDp = (map["paddingVerticalDp"] as? Number)?.toFloat() ?: paddingVerticalDp
-        (map["baseColor"] as? Number)?.let { baseColor = it.toInt() }
+        // baseColor / transColor 只取 RGB 作色相：非高亮行与译文的 alpha 由背景亮度自适应决定
+        // （见 [applyPaints]），下发的 alpha 不再直接生效，避免固定低透明度在亮背景上不可读。
+        (map["baseColor"] as? Number)?.let { baseTint = it.toInt() or 0xFF000000.toInt() }
         (map["activeColor"] as? Number)?.let { activeColor = it.toInt() }
-        (map["transColor"] as? Number)?.let { transBaseColor = it.toInt() }
+        (map["transColor"] as? Number)?.let { transTint = it.toInt() or 0xFF000000.toInt() }
         (map["showTranslation"] as? Boolean)?.let { showTranslation = it }
         applyPaints()
         rebuildBlurFilters()
         invalidateLayout()
+        invalidate()
+    }
+
+    /**
+     * 背景有效亮度下发入口（0..1，已含黑色 scrim 的折减）：封面切换 / 回退默认背景时
+     * 由宿主调用。只重算非高亮行/译文的 alpha 与文字阴影，不动字号等样式字段；
+     * 差值 < 0.02 视为抖动直接忽略，避免无谓重绘。
+     */
+    fun setBackdropLuma(luma: Float) {
+        val v = luma.coerceIn(0f, 1f)
+        if (abs(v - backdropLuma) < 0.02f) return
+        backdropLuma = v
+        // 颜色变化会体现在 ensureFadeShaders 的缓存键（含 baseColor/transBaseColor）里，
+        // 下一次 onDraw 自动重建上下渐隐 shader，这里无需额外处理。
+        applyPaints()
         invalidate()
     }
 
@@ -586,5 +647,30 @@ class CarLyricView @JvmOverloads constructor(
             invalidateLayout()
             scrollToActive(smooth = false)
         }
+    }
+
+    companion object {
+        /** 未收到背景亮度时（如 Flutter 内嵌 PlatformView 路线）的折中默认：略偏暗。 */
+        const val DEFAULT_BACKDROP_LUMA = 0.18f
+
+        /** 有效背景亮度达到该值即视为极亮背景，非高亮行取上限。 */
+        private const val BACKDROP_LUMA_FULL = 0.35f
+
+        // 非高亮行 alpha 区间（深色背景 → 极亮背景）。
+        // 深色底 0.54 时白字对比约 6.5:1（远超 WCAG AA 4.5:1，原 0.34 仅约 3.0:1）；
+        // 上限 0.80 保住与高亮行 1.0 纯白的层次差，又尽量让浅底更实
+        // （中灰封面约 6.8:1、白封面中段约 5.0:1；顶部 scrim 最薄处再靠阴影补暗轮廓）。
+        private const val BASE_ALPHA_DARK = 0.54f
+        private const val BASE_ALPHA_BRIGHT = 0.80f
+
+        /** 译文相对非高亮主行的层次比：始终更轻，不抢主行。 */
+        private const val TRANS_ALPHA_RATIO = 0.76f
+
+        // 黑色文字阴影：深色底轻量（几乎不打扰），亮/复杂底加权（给字形补暗轮廓）。
+        private const val SHADOW_ALPHA_DARK = 0.24f
+        private const val SHADOW_ALPHA_BRIGHT = 0.72f
+        private const val SHADOW_RADIUS_DARK_DP = 1.2f
+        private const val SHADOW_RADIUS_BRIGHT_DP = 3.6f
+        private const val SHADOW_DY_DP = 0.8f
     }
 }

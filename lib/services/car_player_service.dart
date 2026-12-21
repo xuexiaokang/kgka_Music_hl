@@ -200,6 +200,12 @@ class CarPlayerService {
     };
   }
 
+  /// 车机原生歌词样式。
+  ///
+  /// [baseColor] / [transColor] 只下发**色相**（RGB）：非高亮行与译文的透明度不再由
+  /// Dart 固定写死，而是由原生 `CarLyricView` 按当前背景亮度自适应（模糊封面经竖向
+  /// 黑色遮罩折减后映射到 alpha ≈ 0.54~0.80，译文再 ×0.76 保持次级层次，并叠加
+  /// 随亮度增强的黑色文字阴影）；高亮行 `activeColor` 固定纯白。
   Map<String, dynamic> _styles() => {
         'activeSizeSp': 52.0,
         'inactiveSizeSp': 37.0,
@@ -207,9 +213,9 @@ class CarPlayerService {
         'lineGapDp': 21.0,
         'paddingHorizontalDp': 24.0,
         'paddingVerticalDp': 40.0,
-        'baseColor': 0x57FFFFFF,
+        'baseColor': 0xFFFFFFFF,
         'activeColor': 0xFFFFFFFF.toInt(),
-        'transColor': 0x3DFFFFFF,
+        'transColor': 0xFFFFFFFF,
         'showTranslation': true,
       };
 

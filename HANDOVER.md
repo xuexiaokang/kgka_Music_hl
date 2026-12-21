@@ -1592,3 +1592,17 @@ flutter analyze --no-fatal-infos --no-fatal-warnings
 - 校验：`flutter analyze` **0 error**（16 项既有 info/warning）；`flutter test --concurrency=1` **593 通过 / 2 失败**；`flutter build apk --release` exit 0（31.5MB）。核心回归全过：播放闸门 97 项、队列定位 7 项、播完切歌 3 项、AGC 响度链路。
 - **2 个失败均为上游新增测试 vs fork 核心特性的预期差异，非回归**（按降级预案保留 fork 行为，未改 fork 核心去迎合测试）：① `player_interaction_test`「车机歌词跳转」期望 `carMode: true` 下渲染 Flutter `LyricView`，而 fork 车机交给原生 CarPlayerActivity；② `source_change_queue_test`「无损空地址逐级降级」期望恰好 3 次请求，fork 的 AGC 响度预热 `_warmLoudnessMetadata` 会额外补拉一次音源。
 - 状态：**已合并、已推送，未发版**。merge commit `30b29b1` + 本记录；`origin/master` 由 `ecf92ad` 推进到本记录提交（一次推送带入 160 个提交，含上游 150+ 提交历史）。版本号仍 `2026.12.01+20291`（与线上同号），**下次发版须 +1 到 `2026.12.02+20292`**，资产名按 §6 规范用 `jiujiu-music-v2026.12.02-20292.apk`。工作区仅余未跟踪截图与日志。
+
+---
+
+**2026-12-22 续七十九：车机全屏歌词非高亮行对比度自适应（未发版）**
+
+- 触发：用户指出「车机端全屏歌词界面的非高亮行对比度过低」，要求优化字体颜色或透明度策略并兼顾背景明暗变化、维持与高亮行的层次。
+- 根因（可量化）：`CarLyricView` 非高亮行固定 `0x57FFFFFF`（α0.341）、译文 `0x3DFFFFFF`（α0.239）；背景 = 模糊封面 + 竖向黑色 scrim（`0x67/0x9D/0xD7` = 0.40/0.62/0.84）。WCAG 复核：默认暗底旧对比度约 3.1:1（勉强卡大字 3:1 下限），深黑封面低至约 2.99:1；浅/白封面跌到 2.2~2.4:1。**亮背景下单靠提高透明度也压不住（满白也仅 ~2.6:1）**，必须叠加暗色阴影。
+- 方案（三处改动，均 Kotlin 原生 + Dart 常量）：
+  1. `CarLyricView.kt`：`baseColor`/`transColor` 改为只取 RGB 作**色相**；实际 alpha 由新增 `backdropLuma`（0..1，背景有效亮度）在 `applyPaints()` 中插值——非高亮行 `0.54→0.80`（`BASE_ALPHA_DARK/BRIGHT`），译文 = 非高亮行 × `0.76`（保持次级层次），高亮行 `activeColor` 纯白不动；同时五支文字画笔 `setShadowLayer` 黑色阴影，alpha `0.24→0.72`、半径 `1.2→3.6dp`、dy `0.8dp`（随亮度 t = `backdropLuma/0.35` 线性递增）。新增 `setBackdropLuma(luma)`（差值 <0.02 忽略），颜色变化经现有 `ensureFadeShaders` 缓存键自动重建渐隐 shader。默认 `DEFAULT_BACKDROP_LUMA = 0.18`（PlatformView 路线折中）。
+  2. `CarPlayerActivity.kt`：后台解码 `buildCoverArt` 时对 `blurred` 位图 16×16 求平均感知亮度（`averageLuma`，与 `CarCassetteView` 同法）存 `CoverArt.coverLuma`；`publishCover` 调 `applyLyricBackdropLuma(coverLuma)` → 有效亮度 = `coverLuma × (1 - 0.62)`（`LYRIC_SCRIM_MEAN_ALPHA`，三段 scrim 均值）→ `lyricView.setBackdropLuma()`；无封面/默认背景（`setDefaultBackground`、`loadCover` 空 URL 分支）回 `DEFAULT_BG_COVER_LUMA = 0.20`；`buildUi` 建视图时回填 `lyricBackdropLuma` 防重建闪跳，`onMeta` 每次 applySnapshot 重推 styles 后 `setStyles → applyPaints` 自动重算。
+  3. `car_player_service.dart` `_styles()`：`baseColor`/`transColor` 由 `0x57FFFFFF`/`0x3DFFFFFF` 改为 `0xFFFFFFFF`（只传色相，透明度由原生决定），并补注释。
+- 对比度实测（WCAG 相对亮度公式）：深黑封面 **6.52:1**（旧 2.99）、默认渐变 **7.08:1**（旧 3.11）、中灰封面 6.82:1、浅灰 5.74:1、白封面中段 4.99:1（顶部 scrim 最薄处 2.59:1 由 0.72 黑阴影补足）。层次：高亮 1.0 ＞ 当前行未唱/非高亮 0.54~0.80 ＞ 译文 0.41~0.61。
+- 验证：`scripts\build-android.bat`（pub get + analyze 0 error + build apk release）exit 0，Gradle 110.8s；APK 33,006,685 B（31.5MB）md5 `B6BB0B82C94E2DEEE22B898162F47582`，版本仍 `2026.12.01+20291`、正式证书 `76a87e47…c750`（未改号、仅测试包）；`pubspec.lock` 构建后已还原。`test/` 无对旧颜色常量的断言（grep 零命中）。
+- 状态：已提交并推送（commit 见 git log），**未发版**；`update.md` 记为 `## 未发布` 段（`about_page` 解析只认 `## vX.X`，不会展示「未发布」段，下次发版改为版本号即可）。
