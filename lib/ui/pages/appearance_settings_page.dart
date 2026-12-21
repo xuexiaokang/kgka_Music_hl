@@ -185,10 +185,9 @@ class AppearanceSettingsPage extends StatelessWidget {
     }
   }
 
-  /// 视觉特效总开关：同时控制液态玻璃动效与歌词景深模糊。
+  /// 视觉特效总开关：控制液态玻璃动效（歌词景深模糊已移除，歌词始终锐利清晰）。
   Future<void> _setVisualEffects(bool enabled) async {
     await theme.setLiquidGlassEnabled(enabled);
-    await player.setLyricBlurEnabled(enabled);
   }
 
   @override
@@ -288,7 +287,7 @@ class AppearanceSettingsPage extends StatelessWidget {
                         SettingsSwitchTile(
                           icon: Icons.blur_linear_rounded,
                           title: '视觉特效',
-                          subtitle: '全屏流体极光、悬浮磨砂质感与歌词景深模糊（若掉帧建议关闭）',
+                          subtitle: '全屏流体极光与悬浮磨砂质感（若掉帧建议关闭）',
                           value: theme.liquidGlassEnabled,
                           onChanged: _setVisualEffects,
                         ),

@@ -148,12 +148,9 @@ class CarPlayerActivity : Activity() {
     private var canAddToPlaylist = false   // 仅酷狗源支持添加到自建歌单
     private var songHash = ""              // 供 Flutter 侧从队列定位当前歌曲
     private var lyricScale = 0.68f          // 歌词字号缩放档位（标准 0.68，原生 SharedPreferences 持久化）
-    // Flutter 设置页两个外观开关，经 meta 下发；同时落原生 prefs 供 onCreate 首帧使用
-    private var lyricBlurEnabled = false
+    // Flutter 外观开关（液态玻璃），经 meta 下发并落原生 prefs 供 onCreate 首帧使用。
+    // 歌词景深模糊/亮度自适应已移除：歌词改用不透明实色 + 更深背景遮罩保证清晰与对比度。
     private var liquidGlassEnabled = true
-    // 歌词非高亮行对比度自适应：当前背景给歌词的「有效亮度」（模糊封面均值 × scrim 透过率，0..1）。
-    // 视图重建时以此回填 CarLyricView，避免先亮后暗的一帧跳变。
-    private var lyricBackdropLuma = DEFAULT_BG_COVER_LUMA * (1f - LYRIC_SCRIM_MEAN_ALPHA)
 
     companion object {
         private const val PREF_NAME = "car_player_prefs"
@@ -161,7 +158,6 @@ class CarPlayerActivity : Activity() {
         private const val PREF_UI_SCALE = "ui_scale"
         // [CASSETTE_EXPERIMENT] 形态持久化 key（删除实验功能时一并移除）
         private const val PREF_SHOW_CASSETTE = "show_cassette"
-        private const val PREF_LYRIC_BLUR = "lyric_blur_enabled"
         private const val PREF_LIQUID_GLASS = "liquid_glass_enabled"
         // 与 CarPlayerService._styles() 保持一致的基准字号，缩放时按比例重算
         // （2026-11-22 微调：720P 车机上 48/34/20 基准偏小，整体上浮约 8%；
@@ -183,13 +179,6 @@ class CarPlayerActivity : Activity() {
         private const val COVER_TARGET_SIDE = 512
         // 模糊背景图的边长上限：模糊后信息量仅 72²，放大到 256 已足够铺满全屏
         private const val BLUR_BG_SIDE = 256
-        // ---- 歌词背景自适应（CarLyricView 非高亮行对比度）----
-        // 歌词区背后黑色 scrim 三段为 0.40 / 0.62 / 0.84（见 setDefaultBackground），
-        // 歌词纵贯全高、以中段为主，取均值 0.62 作为遮罩折减率：
-        // 背景有效亮度 = 模糊封面平均亮度 × (1 - 该值)。
-        private const val LYRIC_SCRIM_MEAN_ALPHA = 0.62f
-        // 兜底对角渐变（#153D35 / #061219 / #2C1320）的近似平均亮度（0..1）。
-        private const val DEFAULT_BG_COVER_LUMA = 0.20f
         private val coverMem = object : LruCache<String, CoverArt>(COVER_MEM_MAX) {
             override fun sizeOf(key: String, value: CoverArt) = value.bytes
         }
@@ -301,13 +290,11 @@ class CarPlayerActivity : Activity() {
         // [CASSETTE_EXPERIMENT] 恢复上次选择的盘面形态（默认磁带）
         val prefs = getSharedPreferences(PREF_NAME, MODE_PRIVATE)
         showCassette = prefs.getBoolean(PREF_SHOW_CASSETTE, true)
-        // 两个外观开关：先用上次落盘值建 UI，随后 onMeta 用 Flutter 最新值覆盖
-        lyricBlurEnabled = prefs.getBoolean(PREF_LYRIC_BLUR, false)
+        // 液态玻璃开关：先用上次落盘值建 UI，随后 onMeta 用 Flutter 最新值覆盖
         liquidGlassEnabled = prefs.getBoolean(PREF_LIQUID_GLASS, true)
         // 车机界面缩放：必须在 buildUi 之前生效（dp/sp 随 density 全局缩放）
         applyUiScale(resolveUiScale())
         buildUi()
-        applyLyricBlur(lyricBlurEnabled)
         applyLiquidGlass(liquidGlassEnabled)
         setDefaultBackground()
 
@@ -482,8 +469,6 @@ class CarPlayerActivity : Activity() {
 
         lyricView = CarLyricView(this).apply {
             setBackgroundColor(Color.TRANSPARENT)
-            // 回填当前背景有效亮度（视图重建时先于任何封面回调就绪）
-            setBackdropLuma(lyricBackdropLuma)
             onLineSeek = { ms ->
                 anchorPosMs = ms; anchorUptime = android.os.SystemClock.elapsedRealtime()
                 CarPlayerBridge.sendEvent("seek", mapOf("ms" to ms))
@@ -1862,14 +1847,6 @@ class CarPlayerActivity : Activity() {
         lyricView.setStyles(s)
     }
 
-    /** 「歌词非高亮行高斯模糊」：交给 [CarLyricView] 按行距当前行的距离递增模糊。 */
-    private fun applyLyricBlur(enabled: Boolean) {
-        lyricBlurEnabled = enabled
-        getSharedPreferences(PREF_NAME, MODE_PRIVATE).edit()
-            .putBoolean(PREF_LYRIC_BLUR, enabled).apply()
-        if (::lyricView.isInitialized) lyricView.setLyricBlurEnabled(enabled)
-    }
-
     /** 「液态玻璃动效」：控制全屏流体极光层的显隐（静态渐变，不引入持续动画帧）。 */
     private fun applyLiquidGlass(enabled: Boolean) {
         liquidGlassEnabled = enabled
@@ -1962,9 +1939,8 @@ class CarPlayerActivity : Activity() {
                     .putFloat(PREF_UI_SCALE, s).apply()
             }
         }
-        // Flutter 设置页两个外观开关：车机全屏是独立原生 Activity，必须在此显式接收并应用，
-        // 否则设置只在 Flutter 侧生效，原生页完全无变化。
-        (m["lyricBlurEnabled"] as? Boolean)?.let { applyLyricBlur(it) }
+        // 液态玻璃开关：车机全屏是独立原生 Activity，必须在此显式接收并应用，
+        // 否则设置只在 Flutter 侧生效，原生页无变化。
         (m["liquidGlassEnabled"] as? Boolean)?.let { applyLiquidGlass(it) }
         val t = (m["title"] as? String) ?: ""
         val a = (m["artist"] as? String) ?: ""
@@ -2181,11 +2157,10 @@ class CarPlayerActivity : Activity() {
         )
         bgView.background = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
-            // 竖向 scrim [.32,.56,.82] 叠加 Flutter 的整屏 flat black .12（按 alpha 合成 a+.12*(1-a)）
-            intArrayOf(0x67000000, 0x9D000000.toInt(), 0xD7000000.toInt())
+            // 竖向纯黑 scrim .64 / .76 / .90：不依赖封面明暗，保证即使纯白封面在最薄的上带
+            // 也被压到 L≈0.11；不透明歌词实色（白 / #DCE0E6 / #D2D7DF）对比度均 ≥ 4.5:1。
+            intArrayOf(0xA3000000.toInt(), 0xC2000000.toInt(), 0xE6000000.toInt())
         )
-        // 无封面 / 回退默认背景：歌词回到默认暗底亮度档（视图尚未创建时只存值，建视图时回填）
-        applyLyricBackdropLuma(DEFAULT_BG_COVER_LUMA)
     }
 
     /**
@@ -2309,8 +2284,6 @@ class CarPlayerActivity : Activity() {
                     // [CASSETTE_EXPERIMENT] 磁带标签清空封面
                     cassetteView?.setAlbumArt(null)
                     coverArt = null
-                    // 封面被清空 → 背景回退默认渐变，歌词亮度同步回默认档
-                    applyLyricBackdropLuma(DEFAULT_BG_COVER_LUMA)
                 }
             }
             return
@@ -2385,7 +2358,7 @@ class CarPlayerActivity : Activity() {
             }
         }
         val blurred = blurCover(bmp)
-        return CoverArt(bmp, blurred, averageLuma(blurred))
+        return CoverArt(bmp, blurred)
     }
 
     private fun publishCover(art: CoverArt, circle: Bitmap?, token: Int) {
@@ -2395,8 +2368,6 @@ class CarPlayerActivity : Activity() {
             coverArt = art
             if (circle != null) disc?.setImageBitmap(circle)
             bgImage.setImageBitmap(art.blurred)
-            // 歌词非高亮行对比度随背景亮度自适应（模糊封面均值 × scrim 透过率）
-            applyLyricBackdropLuma(art.coverLuma)
             // [CASSETTE_EXPERIMENT] 标签用未圆化的原图，恰好填充方形纸标
             cassetteView?.setAlbumArt(art.raw)
         }
@@ -2435,43 +2406,8 @@ class CarPlayerActivity : Activity() {
         }
     }
 
-    /**
-     * 位图平均感知亮度（0..1，0.299R+0.587G+0.114B，与 CarCassetteView.averageLuma 同法）。
-     * 缩到 16×16 取 256 像素，只在换封面时于后台线程算一次，开销可忽略。
-     */
-    private fun averageLuma(src: Bitmap): Float {
-        val side = 16
-        val thumb = Bitmap.createScaledBitmap(src, side, side, true)
-        return try {
-            val px = IntArray(side * side)
-            thumb.getPixels(px, 0, side, 0, 0, side, side)
-            var sum = 0f
-            for (c in px) {
-                sum += 0.299f * ((c shr 16) and 0xFF) +
-                    0.587f * ((c shr 8) and 0xFF) +
-                    0.114f * (c and 0xFF)
-            }
-            sum / (px.size * 255f)
-        } finally {
-            // createScaledBitmap 在尺寸相同时直接返回入参，不能误回收调用方的封面
-            if (thumb !== src) thumb.recycle()
-        }
-    }
-
-    /**
-     * 歌词非高亮行对比度自适应：封面平均亮度 × (1 - 遮罩折减率) 得到「背景有效亮度」，
-     * 下发给 [CarLyricView.setBackdropLuma]（其内部插值 alpha 并叠加文字阴影）。
-     * 封面消失/回退默认背景时传 [DEFAULT_BG_COVER_LUMA]。
-     */
-    private fun applyLyricBackdropLuma(coverLuma: Float) {
-        val effective =
-            (coverLuma.coerceIn(0f, 1f) * (1f - LYRIC_SCRIM_MEAN_ALPHA)).coerceIn(0f, 1f)
-        lyricBackdropLuma = effective
-        if (::lyricView.isInitialized) lyricView.setBackdropLuma(effective)
-    }
-
     /** 解码成品：raw 给磁带标签，blurred 给全屏背景；黑胶圆图按形态现切，不占内存缓存（省约 4MB/张）。 */
-    private class CoverArt(val raw: Bitmap, val blurred: Bitmap, val coverLuma: Float) {
+    private class CoverArt(val raw: Bitmap, val blurred: Bitmap) {
         val bytes: Int get() = raw.byteCount + blurred.byteCount
     }
 

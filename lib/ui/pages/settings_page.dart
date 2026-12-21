@@ -690,15 +690,6 @@ class SettingsPage extends StatelessWidget {
                     ),
                     _SettingsDivider(),
                     _SettingsSwitchTile(
-                      icon: Icons.blur_on_rounded,
-                      iconColor: colorScheme.primary,
-                      title: '歌词非高亮行高斯模糊',
-                      subtitle: '全屏歌词非当前行呈现景深模糊效果（默认关闭，若卡顿建议关闭）',
-                      value: player.lyricBlurEnabled,
-                      onChanged: player.setLyricBlurEnabled,
-                    ),
-                    _SettingsDivider(),
-                    _SettingsSwitchTile(
                       icon: Icons.sports_esports_rounded,
                       iconColor: colorScheme.primary,
                       title: '播放页音乐游戏',

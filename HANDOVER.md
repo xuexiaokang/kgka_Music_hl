@@ -1606,3 +1606,23 @@ flutter analyze --no-fatal-infos --no-fatal-warnings
 - 对比度实测（WCAG 相对亮度公式）：深黑封面 **6.52:1**（旧 2.99）、默认渐变 **7.08:1**（旧 3.11）、中灰封面 6.82:1、浅灰 5.74:1、白封面中段 4.99:1（顶部 scrim 最薄处 2.59:1 由 0.72 黑阴影补足）。层次：高亮 1.0 ＞ 当前行未唱/非高亮 0.54~0.80 ＞ 译文 0.41~0.61。
 - 验证：`scripts\build-android.bat`（pub get + analyze 0 error + build apk release）exit 0，Gradle 110.8s；APK 33,006,685 B（31.5MB）md5 `B6BB0B82C94E2DEEE22B898162F47582`，版本仍 `2026.12.01+20291`、正式证书 `76a87e47…c750`（未改号、仅测试包）；`pubspec.lock` 构建后已还原。`test/` 无对旧颜色常量的断言（grep 零命中）。
 - 状态：已提交并推送（`db3e20c`，`9890150..db3e20c`），**未发版**；`update.md` 记为 `## 未发布` 段（`about_page` 解析只认 `## vX.X`，不会展示「未发布」段，下次发版改为版本号即可）。
+
+---
+
+**2026-12-22 续八十：全屏歌词清晰化改版——去模糊/去阴影/去半透明/去渐隐，四档不透明实色（未发版）**
+
+- 触发：用户明确要求「解决歌词文字模糊和视觉不适，确保与背景足够高对比、字体边缘清晰锐利，严禁发虚/过度透明/视觉干扰特效，干净通透、久看不累」。续七十九的「自适应半透明 + 黑色阴影」方向相反（阴影大半径就是发毛源），本续整体推翻重做。
+- 逐项根因：
+  1. `PlayerController.lyricBlurEnabled` 默认 `true`，全屏歌词 `_LyricViewport` 用 `BlurredLyricView` 给距当前行 ≥2 的行套 `ImageFilter.blur(sigma 0.45~2.2)` + 每行一个 `saveLayer` 离屏层；车机 `CarLyricView.setLyricBlurEnabled` 可选 `BlurMaskFilter` 并切 `LAYER_TYPE_SOFTWARE`。
+  2. 手机竖屏歌词样式 `.42/.55/.40`、横屏面板 `.36/.55/.48`、预览行 `.52`、卡拉OK未唱 `.34` 全是半透明白：暗底叠底发灰、亮底透底对比崩坏。
+  3. `enableSwitchAnimation: true` 换行缩放/淡入淡出（过渡帧重采样发虚 + 闪烁）；横屏 `fadeRange: FadeRange(32,32)` 与车机 `LinearGradient` 画笔 shader 让边缘行 alpha 渐隐；海报预览 `AnimatedSwitcher` 淡入淡出叠影。
+  4. 车机 `CarLyricView` 续七十九的 `setShadowLayer(radius≤3.6dp)` 光晕 + `isFakeBoldText=true` 描边加粗 + 非整像素基线；背景遮罩顶部太薄（车机 `.40`、手机 `.24`），纯白封面下白字仅约 2.9:1，任何透明度调整都救不回。
+- 改动清单：
+  1. `CarLyricView.kt` 重写渲染纪律：五支画笔纯色直绘，删除 `BlurMaskFilter` / `setShadowLayer` / 上下渐隐 shader / `setBackdropLuma` / `setLyricBlurEnabled` / 亮度自适应；粗体改真实 `Typeface.create("sans-serif", BOLD)`（`isFakeBoldText=false`），译文用 NORMAL；字号按整像素取整、左边与基线 `roundToInt`、高亮裁剪用整像素 `clipRect(left, top, left+hlPx, bottom)`；`setStyles` 强制颜色 `or 0xFF000000`，默认 `#DCE0E6 / #FFFFFF / #D2D7DF`。
+  2. `CarPlayerActivity.kt`：删除 `lyricBackdropLuma` / `LYRIC_SCRIM_MEAN_ALPHA` / `DEFAULT_BG_COVER_LUMA` / `applyLyricBackdropLuma` / `averageLuma` / `CoverArt.coverLuma` / `PREF_LYRIC_BLUR` / `applyLyricBlur` 及 meta 分支；`setDefaultBackground` 遮罩改 `0xA3/0xC2/0xE6`（.64/.76/.90）。
+  3. `car_player_service.dart`：`_styles()` 下发不透明调色板 `baseColor 0xFFDCE0E6 / activeColor 0xFFFFFFFF / transColor 0xFFD2D7DF`；`_metaMap`/`_metaSig` 删除 `lyricBlurEnabled`。
+  4. Dart 全局删 `lyricBlurEnabled`（`player_controller.dart` 字段/方法/key/恢复、`settings_page.dart` 开关磁贴、`appearance_settings_page.dart` 联动调用与文案）；`blurred_lyric_view.dart` 删除 `ImageFilter`/`saveLayer` 逻辑，改名 `_CrispLyricPainter` 纯平面绘制（保留类名 `BlurredLyricView` 以免动测试 import）。
+  5. `player_page.dart`：新增四档调色板常量 `_lyricWhite/_lyricActiveBase/_lyricInactive/_lyricTranslation`；竖屏、横屏面板、海报预览、`_LyricText` 卡拉OK 全部换不透明实色；`enableSwitchAnimation: false`、`fadeRange: null`；预览去掉 `AnimatedSwitcher`；`_ArtworkBackground` 渐变改 `.64/.76/.90` + 6% flat（顶部合成 .662）。
+- 对比度实测（最坏情况：纯白封面 + 遮罩，WCAG 相对亮度）：手机顶部 白 7.34 / 当前行未唱 6.42 / 非高亮 5.54 / 译文 5.08；车机顶部 6.69 / 5.85 / 5.05 / 4.63；中段均在 7.5:1 以上。四档全部 ≥ 4.5:1。层次 = 纯白高亮 ＞ #EDF0F4 当前行未唱 ＞ #DCE0E6 非高亮 ＞ #D2D7DF 译文（叠加字号/字重差）。
+- 验证：`flutter analyze --no-fatal-infos --no-fatal-warnings` 0 error（16 项既有 warning/info 不变）；`test/player_interaction_test.dart` 单测逐条通过，全套串行仍仅命中既有预期差异「车机歌词跳转」（`carMode` 下无 Flutter `LyricView`，报 `Bad state: No element`），其余在单测模式下通过（全套并发受本机环境影响偶发 `did not complete`，与改动无关）；`scripts\build-android.bat` exit 0（Gradle 100.7s），APK **33,006,817 B（31.5MB）**，md5 `78f6a6a09a97df28ea6851a555d01654`，sha256 `bfb90cf41790886a99c51e0ce04bce8f920d80b30e1b04349c88c88356e8524c`，versionName `2026.12.01` / versionCode `20291`，正式证书 `76a87e47…c750`；`pubspec.lock` 构建后已还原。
+- 状态：已提交并推送，**未发版**；`update.md` `## 未发布` 段已改写为最终方案（覆盖续七十九的过渡方案）。下次发版仍须升到 `2026.12.02+20292`。

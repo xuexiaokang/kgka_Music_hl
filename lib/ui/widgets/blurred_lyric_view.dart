@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart' hide LineMetrics;
 import 'package:flutter_lyric/core/lyric_controller.dart';
@@ -15,7 +14,11 @@ import 'package:flutter_lyric/widgets/mixins/lyric_line_switch_mixin.dart';
 import 'package:flutter_lyric/widgets/mixins/lyric_mask_mixin.dart';
 import 'package:flutter_lyric/widgets/mixins/lyric_scroll_mixin.dart';
 
-/// 在 flutter_lyric 的基础上给非当前行增加随距离递增的高斯模糊。
+/// 全屏歌词视图：在 flutter_lyric 的布局/滚动/逐字高亮之上做**纯平面**绘制。
+///
+/// 刻意不提供任何高斯模糊（ImageFilter / saveLayer）或随距离衰减的透明度：
+/// 远离当前行的歌词与当前行一样保持锐利实色，只靠字号/字重与固定实色明度
+/// 区分主次，确保长时间观看不累眼。
 class BlurredLyricView extends StatefulWidget {
   const BlurredLyricView({
     super.key,
@@ -25,8 +28,6 @@ class BlurredLyricView extends StatefulWidget {
     this.width,
     this.height,
     this.style,
-    this.maxBlurSigma = 6.0,
-    this.blurStep = 1.4,
   });
 
   final LyricController controller;
@@ -35,12 +36,6 @@ class BlurredLyricView extends StatefulWidget {
   final double? width;
   final double? height;
   final LyricStyle? style;
-
-  /// 距离当前行最远时的最大模糊强度。
-  final double maxBlurSigma;
-
-  /// 每远离当前行一行时增加的模糊强度。
-  final double blurStep;
 
   @override
   State<BlurredLyricView> createState() => _BlurredLyricViewState();
@@ -293,9 +288,7 @@ class _BlurredLyricViewState extends State<BlurredLyricView>
   @override
   void didUpdateWidget(covariant BlurredLyricView oldWidget) {
     if (widget.playing != oldWidget.playing) _scheduleResume();
-    if (widget.style != oldWidget.style ||
-        widget.maxBlurSigma != oldWidget.maxBlurSigma ||
-        widget.blurStep != oldWidget.blurStep) {
+    if (widget.style != oldWidget.style) {
       _captureSelectedAnchor();
       onStyleChange();
     }
@@ -365,7 +358,7 @@ class _BlurredLyricViewState extends State<BlurredLyricView>
                     valueListenable: scrollYNotifier,
                     builder: (context, double scrollY, child) {
                       return CustomPaint(
-                        painter: _BlurredLyricPainter(
+                        painter: _CrispLyricPainter(
                           layout: layout!,
                           onShowLineRectsChange: (rects) {
                             _lines = rects;
@@ -383,8 +376,6 @@ class _BlurredLyricViewState extends State<BlurredLyricView>
                             });
                           },
                           switchState: switchState,
-                          maxBlurSigma: widget.maxBlurSigma,
-                          blurStep: widget.blurStep,
                         ),
                         size: lyricSize,
                       );
@@ -402,8 +393,8 @@ class _BlurredLyricViewState extends State<BlurredLyricView>
   }
 }
 
-class _BlurredLyricPainter extends LyricPainter {
-  _BlurredLyricPainter({
+class _CrispLyricPainter extends LyricPainter {
+  _CrispLyricPainter({
     required super.layout,
     required super.playIndex,
     required super.scrollY,
@@ -413,25 +404,7 @@ class _BlurredLyricPainter extends LyricPainter {
     required super.isSelecting,
     required super.onShowLineRectsChange,
     required super.style,
-    required this.maxBlurSigma,
-    required this.blurStep,
   });
-
-  final double maxBlurSigma;
-  final double blurStep;
-
-  /// 按模糊强度缓存 Paint（sigma 离散取值很少），避免每帧为每一行
-  /// 重新分配 ImageFilter 与 Paint 对象。
-  static final Map<int, Paint> _blurPaintCache = {};
-
-  static Paint _blurPaintFor(double sigma) {
-    final key = (sigma * 100).round();
-    return _blurPaintCache.putIfAbsent(
-      key,
-      () =>
-          Paint()..imageFilter = ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
-    );
-  }
 
   @override
   void drawLine(
@@ -441,8 +414,7 @@ class _BlurredLyricPainter extends LyricPainter {
     int index,
     bool isInAnchorArea,
   ) {
-    final distance = (index - playIndex).abs();
-    // 浏览时取消远端模糊，采用无痕展示；仅用轻量化左侧竖条标记实际播放行，避免多余横线。
+    // 浏览时仅用左侧竖条标记实际播放行，避免多余横线。
     if (isSelecting && index == playIndex) {
       final height = layout.getLineHeight(true, index);
       final indicatorHeight = math.min(height * 0.48, 18.0);
@@ -455,41 +427,7 @@ class _BlurredLyricPainter extends LyricPainter {
         Paint()..color = Colors.white.withValues(alpha: 0.85),
       );
     }
-    final shouldStaySharp = distance <= 1 || isSelecting;
-    if (shouldStaySharp || maxBlurSigma <= 0) {
-      super.drawLine(canvas, metric, size, index, isInAnchorArea);
-      return;
-    }
-
-    final sigma = math.min(maxBlurSigma, blurStep * (distance - 1)).toDouble();
-    if (sigma <= 0) {
-      super.drawLine(canvas, metric, size, index, isInAnchorArea);
-      return;
-    }
-
-    // 明确给出图层边界：不传 bounds 时 saveLayer 会按整个歌词视口大小
-    // 创建离屏层，可见的十几行模糊歌词每帧就是十几个全屏图层，极易掉帧。
-    // 只包住当前行文字 + 模糊扩散留白，效果不变但离屏层缩小到行尺寸。
-    final lineWidth = math.max(metric.width, metric.activeWidth);
-    final lineHeight =
-        math.max(metric.height, metric.activeHeight) + metric.translationHeight;
-    const pad = 12.0;
-    final bounds = Rect.fromLTWH(
-      -pad,
-      -pad,
-      lineWidth + pad * 2,
-      lineHeight + pad * 2,
-    );
-    canvas.saveLayer(bounds, _blurPaintFor(sigma));
+    // 所有行一视同仁走主 painter 的纯平面绘制：零模糊、零离屏图层、零透明度衰减。
     super.drawLine(canvas, metric, size, index, isInAnchorArea);
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(covariant _BlurredLyricPainter oldDelegate) {
-    return super.shouldRepaint(oldDelegate) ||
-        oldDelegate.isSelecting != isSelecting ||
-        oldDelegate.maxBlurSigma != maxBlurSigma ||
-        oldDelegate.blurStep != blurStep;
   }
 }

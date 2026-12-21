@@ -1,8 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:ui';
-import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -39,6 +37,17 @@ import 'comment_page.dart';
 import 'song_detail_page.dart';
 import 'desktop_lyrics_settings_page.dart';
 import 'rhythm_game/rhythm_game_page.dart';
+
+/// 歌词调色板（全部不透明实色，alpha 恒为 255）。
+///
+/// 层次由字号/字重 + 三档实色明度表达，不再用半透明白叠加：
+/// 高亮已唱纯白 ＞ 当前行未唱 #EDF0F4 ＞ 非高亮行 #DCE0E6 ＞ 译文 #D2D7DF。
+/// 配合更深的全屏黑色遮罩（顶部 .64 / 底部 .90），即使纯白封面落在最薄的上带，
+/// 四档颜色对比度也都 ≥ 4.5:1（见 _ArtworkBackground）。
+const _lyricWhite = Color(0xFFFFFFFF);
+const _lyricActiveBase = Color(0xFFEDF0F4);
+const _lyricInactive = Color(0xFFDCE0E6);
+const _lyricTranslation = Color(0xFFD2D7DF);
 
 class PlayerPage extends StatefulWidget {
   const PlayerPage({
@@ -936,9 +945,12 @@ class _ArtworkBackgroundState extends State<_ArtworkBackground> {
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   colors: [
-                    Colors.black.withValues(alpha: .24),
-                    Colors.black.withValues(alpha: .46),
-                    const Color(0xCC07080A),
+                    // 歌词对比度兜底：即使封面接近纯白（模糊后上带仍亮），
+                    // .64/.76/.90 的竖向纯黑遮罩把背景压到 L≤0.11，
+                    // 配合不透明实色歌词，最坏情况下仍 ≥ 4.5:1。
+                    Colors.black.withValues(alpha: .64),
+                    Colors.black.withValues(alpha: .76),
+                    Colors.black.withValues(alpha: .90),
                   ],
                 ),
               ),
@@ -1590,13 +1602,13 @@ class _LandscapeLyricPanelState extends State<_LandscapeLyricPanel> {
     if (lyrics.isEmpty) {
       return Align(
         alignment: Alignment.centerLeft,
-        child: Text(
-          player.isPreparing ? '正在准备音乐...' : '暂无歌词',
-          style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-            color: Colors.white.withValues(alpha: .62),
-            fontWeight: FontWeight.w600,
+          child: Text(
+            player.isPreparing ? '正在准备音乐...' : '暂无歌词',
+            style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+              color: _lyricInactive,
+              fontWeight: FontWeight.w600,
+            ),
           ),
-        ),
       );
     }
 
@@ -1615,38 +1627,38 @@ class _LandscapeLyricPanelState extends State<_LandscapeLyricPanel> {
             controller: _lyricController,
             style: LyricStyles.default1.copyWith(
               textStyle: Theme.of(context).textTheme.titleLarge!.copyWith(
-                color: Colors.white.withValues(alpha: .36),
+                color: _lyricInactive,
                 fontSize: inactiveFontSize,
                 height: 1.24,
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.w500,
               ),
               activeStyle: Theme.of(context).textTheme.headlineMedium!.copyWith(
-                color: Colors.white.withValues(alpha: .55),
+                color: _lyricActiveBase,
                 fontSize: fontSize,
                 height: 1.24,
                 fontWeight: FontWeight.w700,
               ),
               translationStyle: Theme.of(context).textTheme.bodyMedium!
                   .copyWith(
-                    color: Colors.white.withValues(alpha: .48),
+                    color: _lyricTranslation,
                     fontSize: translationFontSize,
                     height: 1.24,
-                    fontWeight: FontWeight.w500,
+                    fontWeight: FontWeight.w400,
                   ),
+              translationActiveColor: _lyricWhite,
               lineGap: widget.compact ? 10 : 16,
+              translationLineGap: 6,
               contentPadding: EdgeInsets.symmetric(
                 horizontal: 24,
                 vertical: widget.compact ? 16 : 32,
               ),
-              fadeRange: FadeRange(top: 32, bottom: 32),
+              // 关掉上下 alpha 渐隐（ShaderMask 离屏 + 边缘文字半透明发虚），只保留硬边裁剪。
+              fadeRange: null,
               textAlign: TextAlign.left,
               contentAlignment: CrossAxisAlignment.start,
-              activeHighlightColor: Colors.white,
-              enableSwitchAnimation: true,
-              switchEnterDuration: const Duration(milliseconds: 320),
-              switchExitDuration: const Duration(milliseconds: 280),
-              switchEnterCurve: Curves.easeOutCubic,
-              switchExitCurve: Curves.easeOutCubic,
+              activeHighlightColor: _lyricWhite,
+              // 关掉换行缩放淡入淡出：过渡帧的缩放重采样与半透明会造成瞬时发虚/闪烁。
+              enableSwitchAnimation: false,
             ),
           ),
         ),
@@ -2289,8 +2301,8 @@ class _PosterLyricPreviewState extends State<_PosterLyricPreview> {
             widget.player.isPreparing ? '歌词加载中...' : '暂无歌词',
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.titleLarge?.copyWith(
-              color: Colors.white.withValues(alpha: .78),
-              fontWeight: FontWeight.w800,
+              color: _lyricInactive,
+              fontWeight: FontWeight.w700,
               fontSize: compact ? 15 : null,
             ),
           ),
@@ -2304,13 +2316,13 @@ class _PosterLyricPreviewState extends State<_PosterLyricPreview> {
     final current = lyrics[index];
     final next = index + 1 < lyrics.length ? lyrics[index + 1] : null;
     final currentStyle = Theme.of(context).textTheme.titleLarge!.copyWith(
-      color: Colors.white.withValues(alpha: .96),
+      color: _lyricWhite,
       fontSize: compact ? 15 : 24,
       height: 1.26,
       fontWeight: FontWeight.w700,
     );
     final nextStyle = Theme.of(context).textTheme.titleMedium!.copyWith(
-      color: Colors.white.withValues(alpha: .52),
+      color: _lyricTranslation,
       fontSize: compact ? 12 : 14,
       height: 1.24,
       fontWeight: FontWeight.w500,
@@ -2320,52 +2332,49 @@ class _PosterLyricPreviewState extends State<_PosterLyricPreview> {
     return ExcludeSemantics(
       child: SizedBox(
         height: compact ? 58 : 96,
-        child: AnimatedSwitcher(
-          duration: const Duration(milliseconds: 260),
-          switchInCurve: Curves.easeOutCubic,
-          switchOutCurve: Curves.easeOutCubic,
-          child: Column(
-            key: ValueKey(current.time.inMilliseconds),
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              SizedBox(
-                height: compact ? 22 : 36,
-                child: _MarqueeSingleLine(
-                  textKey: current.time.inMilliseconds,
-                  child: _LyricText(
-                    line: current,
-                    active: true,
-                    positionListenable: _positionNotifier,
-                    styleOverride: currentStyle,
-                    textAlign: TextAlign.center,
-                    singleLine: true,
-                  ),
+        // 去掉 AnimatedSwitcher 的淡入淡出：换行瞬间不再出现半透明/叠影，
+        // 上一句直接切到下一句，保持边缘锐利与视觉安静。
+        child: Column(
+          key: ValueKey(current.time.inMilliseconds),
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            SizedBox(
+              height: compact ? 22 : 36,
+              child: _MarqueeSingleLine(
+                textKey: current.time.inMilliseconds,
+                child: _LyricText(
+                  line: current,
+                  active: true,
+                  positionListenable: _positionNotifier,
+                  styleOverride: currentStyle,
+                  textAlign: TextAlign.center,
+                  singleLine: true,
                 ),
               ),
-              SizedBox(height: compact ? 3 : 8),
-              SizedBox(
-                height: compact ? 16 : 25,
-                child: _MarqueeSingleLine(
-                  textKey:
-                      current.translation != null &&
-                          current.translation!.isNotEmpty
-                      ? current.time.inMilliseconds
-                      : (next?.time.inMilliseconds ?? -1),
-                  child: Text(
+            ),
+            SizedBox(height: compact ? 3 : 8),
+            SizedBox(
+              height: compact ? 16 : 25,
+              child: _MarqueeSingleLine(
+                textKey:
                     current.translation != null &&
-                            current.translation!.isNotEmpty
-                        ? current.translation!
-                        : (next?.text ?? ''),
-                    textAlign: TextAlign.center,
-                    maxLines: 1,
-                    softWrap: false,
-                    overflow: TextOverflow.visible,
-                    style: nextStyle,
-                  ),
+                        current.translation!.isNotEmpty
+                    ? current.time.inMilliseconds
+                    : (next?.time.inMilliseconds ?? -1),
+                child: Text(
+                  current.translation != null &&
+                          current.translation!.isNotEmpty
+                      ? current.translation!
+                      : (next?.text ?? ''),
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.visible,
+                  style: nextStyle,
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -2508,7 +2517,6 @@ class _LyricPlayerPageState extends State<_LyricPlayerPage>
   bool _showBottomControls = true;
   late bool _playing;
 
-  bool _lastLyricBlurEnabled = false;
   bool _lastIsPreparing = false;
 
   @override
@@ -2516,7 +2524,6 @@ class _LyricPlayerPageState extends State<_LyricPlayerPage>
     super.initState();
     _playing = widget.player.isPlaying;
     _lastLyrics = widget.player.lyrics;
-    _lastLyricBlurEnabled = widget.player.lyricBlurEnabled;
     _lastIsPreparing = widget.player.isPreparing;
     _loadLyricPreferences();
     widget.player.addListener(_onPlayerLyricsChanged);
@@ -2529,15 +2536,12 @@ class _LyricPlayerPageState extends State<_LyricPlayerPage>
   }
 
   void _onPlayerLyricsChanged() {
-    final blurChanged = widget.player.lyricBlurEnabled != _lastLyricBlurEnabled;
     final preparingChanged = widget.player.isPreparing != _lastIsPreparing;
     if (widget.player.lyrics != _lastLyrics ||
-        blurChanged ||
         _playing != widget.player.isPlaying ||
         preparingChanged) {
       _playing = widget.player.isPlaying;
       _lastLyrics = widget.player.lyrics;
-      _lastLyricBlurEnabled = widget.player.lyricBlurEnabled;
       _lastIsPreparing = widget.player.isPreparing;
       setState(() {});
     }
@@ -2747,8 +2751,6 @@ class _LyricViewport extends StatefulWidget {
 
 class _LyricViewportState extends State<_LyricViewport> {
   static const double _lyricAnchorFraction = 0.43;
-  static const double _lyricBlurSigma = 2.2;
-  static const double _lyricBlurStep = 0.45;
 
   late final LyricController _lyricController;
   late final Ticker _ticker;
@@ -2842,8 +2844,8 @@ class _LyricViewportState extends State<_LyricViewport> {
         child: Text(
           widget.isPreparing ? '正在准备音乐...' : '暂无歌词',
           style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-            color: Colors.white,
-            fontWeight: FontWeight.w800,
+            color: _lyricInactive,
+            fontWeight: FontWeight.w700,
             fontSize: widget.compact ? 15 : null,
           ),
         ),
@@ -2858,27 +2860,30 @@ class _LyricViewportState extends State<_LyricViewport> {
     final subtitleFontSize = 20.0 * scale * baseScale;
 
     final lyricStyle = LyricStyles.default1.copyWith(
+      // 四档全部为不透明实色：高亮纯白 ＞ 当前行未唱 #EDF0F4 ＞ 非高亮 #DCE0E6
+      // ＞ 译文 #D2D7DF。不再用 .42/.55/.40 这类半透明白，避免亮背景透底发灰、
+      // 暗背景叠底发雾；层次交给字号、字重与实色明度差。
       textStyle: Theme.of(context).textTheme.headlineSmall!.copyWith(
-        color: Colors.white.withValues(alpha: .42),
+        color: _lyricInactive,
         fontSize: inactiveFontSize,
         height: 1.24,
-        fontWeight: FontWeight.w600,
+        fontWeight: FontWeight.w500,
         letterSpacing: 0,
       ),
       activeStyle: Theme.of(context).textTheme.headlineMedium!.copyWith(
-        color: Colors.white.withValues(alpha: .55),
+        color: _lyricActiveBase,
         fontSize: mainFontSize,
         height: 1.24,
         fontWeight: FontWeight.w700,
         letterSpacing: 0,
       ),
       translationStyle: Theme.of(context).textTheme.titleLarge!.copyWith(
-        color: Colors.white.withValues(alpha: .40),
+        color: _lyricTranslation,
         fontSize: subtitleFontSize,
         height: 1.3,
         fontWeight: FontWeight.w400,
       ),
-      translationActiveColor: Colors.white.withValues(alpha: .95),
+      translationActiveColor: _lyricWhite,
       lineGap: 16 * scale * baseScale,
       translationLineGap: 6 * scale * baseScale,
       contentPadding: EdgeInsets.symmetric(
@@ -2888,24 +2893,18 @@ class _LyricViewportState extends State<_LyricViewport> {
       activeLineResumeDuration: const Duration(milliseconds: 3500),
       anchorPosition: _lyricAnchorFraction,
       activeAnchorPosition: _lyricAnchorFraction,
-      // fadeRange=null：关掉 wrapMaskIfNeed 的整屏 ShaderMask 离屏混合，每帧省一次全屏合成。
+      // fadeRange=null：关掉 wrapMaskIfNeed 的整屏 ShaderMask 离屏混合，
+      // 边缘歌词只做硬边裁剪，不发生 alpha 渐隐（避免"边缘字发虚"）。
       fadeRange: null,
       textAlign: TextAlign.left,
       contentAlignment: CrossAxisAlignment.start,
-      activeHighlightColor: Colors.white,
-      // 开启行切换动画：上一句缩小淡出、下一句放大淡入并平滑过渡颜色。
-      enableSwitchAnimation: true,
-      switchEnterDuration: const Duration(milliseconds: 320),
-      switchExitDuration: const Duration(milliseconds: 280),
-      switchEnterCurve: Curves.easeOutCubic,
-      switchExitCurve: Curves.easeOutCubic,
+      activeHighlightColor: _lyricWhite,
+      // 关掉行切换的缩放/淡入淡出：过渡帧的缩放重采样与半透明是瞬时发虚与
+      // 视觉闪烁的主要来源；换行直接到位，滚动仍保留缓动。
+      enableSwitchAnimation: false,
       scrollDuration: const Duration(milliseconds: 480),
       scrollCurve: const Cubic(0.16, 1.0, 0.3, 1.0),
     );
-
-    final blurEnabled = widget.player.lyricBlurEnabled;
-    final maxBlurSigma = blurEnabled ? _lyricBlurSigma : 0.0;
-    final blurStep = blurEnabled ? _lyricBlurStep : 0.0;
 
     // fork：把歌词高频重绘隔离在歌词区，避免连带重栅格背景层。
     // 上游：playing/onEmptyTap 参数 + Windows 平台 AXTree 防护 + 语义标签/选句。
@@ -2915,8 +2914,6 @@ class _LyricViewportState extends State<_LyricViewport> {
         playing: widget.player.isPlaying,
         onEmptyTap: widget.onEmptyTap,
         style: lyricStyle,
-        maxBlurSigma: maxBlurSigma,
-        blurStep: blurStep,
       ),
     );
 
@@ -3108,8 +3105,8 @@ class _LyricText extends StatelessWidget {
         line: line,
         positionListenable: positionListenable,
         style: style,
-        baseColor: Colors.white.withValues(alpha: .34),
-        activeColor: Colors.white,
+        baseColor: _lyricInactive,
+        activeColor: _lyricWhite,
         textDirection: Directionality.of(context),
         textAlign: textAlign,
         maxLines: 1,
@@ -3127,8 +3124,8 @@ class _LyricText extends StatelessWidget {
           line: line,
           positionListenable: positionListenable,
           style: style,
-          baseColor: Colors.white.withValues(alpha: .34),
-          activeColor: Colors.white,
+          baseColor: _lyricInactive,
+          activeColor: _lyricWhite,
           textDirection: Directionality.of(context),
           textAlign: textAlign,
           maxLines: null,

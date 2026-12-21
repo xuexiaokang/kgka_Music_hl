@@ -99,7 +99,6 @@ class CarPlayerService {
         p.audioQuality.index,
         p.playbackSpeed,
         p.desktopLyricsEnabled,
-        p.lyricBlurEnabled,
         ThemeController.instance.liquidGlassEnabled,
         p.climax?.startTime.inMilliseconds,
       ].join('|');
@@ -147,9 +146,8 @@ class CarPlayerService {
       'effectNames': [for (final e in PlayerController.equalizerPresets) e.name],
       'desktopLyricsSupported': p.isDesktopLyricsSupported,
       'desktopLyricsEnabled': p.desktopLyricsEnabled,
-      // 两个外观开关：车机全屏是独立的原生 Activity，必须显式下发，
-      // 否则设置只在 Flutter 侧生效，原生页无变化
-      'lyricBlurEnabled': p.lyricBlurEnabled,
+      // 外观开关：车机全屏是独立的原生 Activity，必须显式下发，
+      // 否则设置只在 Flutter 侧生效，原生页无变化（歌词模糊特效已整体移除）
       'liquidGlassEnabled': ThemeController.instance.liquidGlassEnabled,
       'sleepActive': p.isSleepTimerActive,
       'sleepFinishCurrent': p.isSleepFinishCurrentSong,
@@ -202,10 +200,10 @@ class CarPlayerService {
 
   /// 车机原生歌词样式。
   ///
-  /// [baseColor] / [transColor] 只下发**色相**（RGB）：非高亮行与译文的透明度不再由
-  /// Dart 固定写死，而是由原生 `CarLyricView` 按当前背景亮度自适应（模糊封面经竖向
-  /// 黑色遮罩折减后映射到 alpha ≈ 0.54~0.80，译文再 ×0.76 保持次级层次，并叠加
-  /// 随亮度增强的黑色文字阴影）；高亮行 `activeColor` 固定纯白。
+  /// 所有颜色均为**不透明实色**（原生侧无模糊/阴影/透明渐隐）：高亮已唱纯白
+  /// `#FFFFFF` ＞ 当前行未唱 `#EDF0F4` ＞ 非高亮行 `#DCE0E6` ＞ 译文 `#D2D7DF`。
+  /// 层次由字号/字重与实色明度差表达；对比度由原生页更深的竖向黑色遮罩兜底
+  /// （即使纯白封面，非高亮行 ≥ 4.5:1、译文 ≥ 4.5:1）。
   Map<String, dynamic> _styles() => {
         'activeSizeSp': 52.0,
         'inactiveSizeSp': 37.0,
@@ -213,9 +211,9 @@ class CarPlayerService {
         'lineGapDp': 21.0,
         'paddingHorizontalDp': 24.0,
         'paddingVerticalDp': 40.0,
-        'baseColor': 0xFFFFFFFF,
-        'activeColor': 0xFFFFFFFF.toInt(),
-        'transColor': 0xFFFFFFFF,
+        'baseColor': 0xFFDCE0E6,
+        'activeColor': 0xFFFFFFFF,
+        'transColor': 0xFFD2D7DF,
         'showTranslation': true,
       };
 

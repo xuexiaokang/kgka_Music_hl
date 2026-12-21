@@ -254,7 +254,6 @@ class PlayerController extends ChangeNotifier {
   static const _bluetoothLyricsEnabledSettingKey =
       'settings.bluetooth_lyrics_enabled';
   static const _keepScreenOnSettingKey = 'settings.keep_screen_on';
-  static const _lyricBlurSettingKey = 'settings.lyric_blur_enabled';
   static const _playerGameEnabledSettingKey = 'settings.player_game_enabled';
   static const _lyricOffsetSettingKey = 'settings.lyric_offset_ms';
   static const _miniPlayerFavoriteSettingKey =
@@ -626,7 +625,6 @@ class PlayerController extends ChangeNotifier {
   bool _isChangingSource = false;
   bool addListeningTimeEnabled = true;
   bool keepScreenOnEnabled = false;
-  bool lyricBlurEnabled = true;
   bool playerGameEnabled = false;
 
   /// 歌词延迟补偿（毫秒）：正值表示歌词延后显示，负值表示提前显示。
@@ -937,16 +935,6 @@ class PlayerController extends ChangeNotifier {
     keepScreenOnEnabled = enabled;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_keepScreenOnSettingKey, enabled);
-    notifyListeners();
-  }
-
-  Future<void> setLyricBlurEnabled(bool enabled) async {
-    if (lyricBlurEnabled == enabled) {
-      return;
-    }
-    lyricBlurEnabled = enabled;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_lyricBlurSettingKey, enabled);
     notifyListeners();
   }
 
@@ -3681,7 +3669,6 @@ class PlayerController extends ChangeNotifier {
         prefs.getBool(_listenTimeSettingKey) ?? addListeningTimeEnabled;
     keepScreenOnEnabled =
         prefs.getBool(_keepScreenOnSettingKey) ?? keepScreenOnEnabled;
-    lyricBlurEnabled = prefs.getBool(_lyricBlurSettingKey) ?? true;
     playerGameEnabled =
         prefs.getBool(_playerGameEnabledSettingKey) ?? playerGameEnabled;
     lyricOffsetMs = (prefs.getInt(_lyricOffsetSettingKey) ?? lyricOffsetMs)
