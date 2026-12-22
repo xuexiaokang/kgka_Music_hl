@@ -1742,4 +1742,4 @@ flutter analyze --no-fatal-infos --no-fatal-warnings
 
 - 改动：`lib/services/car_player_service.dart` `_styles()` 恢复下发 `activeBaseColor` 并改为上述值；`CarLyricView.kt` 默认常量同步为 `0x6BFFFFFF / 0x8CFFFFFF / 0x66FFFFFF`。背景遮罩保持续八十四恢复的上游三段值（`0x67/0x9D/0xD7`）。
 - 验证：`flutter analyze` 改动文件 0 error（仅既有 info/warning）；`scripts\build-android.bat` exit 0（约 105s）；APK **33,007,033 B（31.5MB）**，md5 `6ce503a34bf8882f837871afc7a029a1`，sha256 `6c624b056fe031c7c83787a3a96b1ce86417d09e756706b445ffd49a86971e2a`，versionName `2026.12.01` / versionCode `20291`，正式证书 `76a87e47…c750`；`pubspec.lock` 已还原。
-- 状态：已提交并推送（见补号记录），**未发版**；发版仍须升到 `2026.12.02+20292`。
+- 状态：已提交并推送（`ee9d17f`），**未发版**；发版仍须升到 `2026.12.02+20292`。
