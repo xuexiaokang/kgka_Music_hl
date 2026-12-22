@@ -1726,4 +1726,4 @@ flutter analyze --no-fatal-infos --no-fatal-warnings
 - 改动文件：`lib/ui/pages/player_page.dart`、`lib/services/car_player_service.dart`、`android/.../CarLyricView.kt`、`android/.../CarPlayerActivity.kt`、`update.md`、`HANDOVER.md`。
 - 注：恢复为上游半透明数值后，极端纯白封面下歌词对比度回落（与上游原版一致）；结构上仍保留清晰化改造（无模糊/阴影/渐隐/缩放过渡）。如后续要再提高对比度可从遮罩或 alpha 单点调整。
 - 验证：`flutter analyze` 改动文件 0 error（仅既有 info/warning）；`scripts\build-android.bat` exit 0（Gradle 约 65s）；APK **33,007,001 B（31.5MB）**，md5 `ecb1e5de145cd80faf5d3e05a86b0506`，sha256 `392c8f5f5a7eb2c6981db44c968a22d73bf5c7f0d4fb0ca952ac7a3a7279731b`，versionName `2026.12.01` / versionCode `20291`，正式证书 `76a87e47…c750`；`pubspec.lock` 已还原。
-- 状态：待提交推送，**未发版**；发版仍须升到 `2026.12.02+20292`。
+- 状态：已提交并推送（`39676f0`），**未发版**；发版仍须升到 `2026.12.02+20292`。
