@@ -1743,3 +1743,13 @@ flutter analyze --no-fatal-infos --no-fatal-warnings
 - 改动：`lib/services/car_player_service.dart` `_styles()` 恢复下发 `activeBaseColor` 并改为上述值；`CarLyricView.kt` 默认常量同步为 `0x6BFFFFFF / 0x8CFFFFFF / 0x66FFFFFF`。背景遮罩保持续八十四恢复的上游三段值（`0x67/0x9D/0xD7`）。
 - 验证：`flutter analyze` 改动文件 0 error（仅既有 info/warning）；`scripts\build-android.bat` exit 0（约 105s）；APK **33,007,033 B（31.5MB）**，md5 `6ce503a34bf8882f837871afc7a029a1`，sha256 `6c624b056fe031c7c83787a3a96b1ce86417d09e756706b445ffd49a86971e2a`，versionName `2026.12.01` / versionCode `20291`，正式证书 `76a87e47…c750`；`pubspec.lock` 已还原。
 - 状态：已提交并推送（`ee9d17f`），**未发版**；发版仍须升到 `2026.12.02+20292`。
+
+**2026-12-22 续八十六：车机磁带标签纸整张只显示专辑封面（未发版）**
+
+- 触发：用户要求「车机全屏的磁带标签纸，整张都显示专辑图片，不需要多余的内容」。
+- 改动内容：
+  1. **底图素材**：5 档 `android/app/src/main/res/drawable-nodpi/cassette6_body*.png`（主档 1920×1244 及 `_t1.._t4`）把标签纸圆角矩形区 `(132,180)-(1800,880) r12`（2x 基准坐标）内、窗口胶囊区 `(376,386)-(1534,764) r189` 之外的全部像素清为全透明——原有的 B / HD / POSITION NORMAL / 90 / Normal Bias 120μs EQ / A|60 等印刷文字、红黑条与杂项一并移除；随后再清掉胶囊内残留的 A60 红色像素（约 5000px），外壳 / 螺丝 / 红条 / 黑条 / 边框 / 窗口区 100% 保留。
+  2. **绘制逻辑**（`CarCassetteView.kt`）：删除米白提亮遮罩 `pWash`（`0x50FFF8EF`）及按封面亮度自适应的 `artLuma / averageLuma / washAlpha / WASH_MAX_ALPHA / WASH_LUMA_FULL`；`setAlbumArt` 只存位图并刷新；专辑封面继续 clip 到 `labelPath` 等比裁切铺满整张标签纸，之下无任何文字叠层或遮罩。
+- 注释同步：类头说明改为「标签纸全部印刷内容已挖空，整张纸面即专辑封面」。
+- 验证：离线合成预览（t3 底图叠橙色模拟封面）确认标签纸区域全部透出封面、无残留文字/红条；`scripts\build-android.bat` exit 0（约 78s）；APK **32,223,345 B（30.7MB）**，md5 `c9f3e683f4fe8c262e4f8f94d7082159`，sha256 `da6bf22871e9b6a79225a3c76f726a466044ad0661d3baafadd9f09db40385f2`，versionName `2026.12.01` / versionCode `20291`，正式证书 `76a87e47…c750`；`pubspec.lock` 已还原。
+- 状态：待提交推送，**未发版**；发版仍须升到 `2026.12.02+20292`。
