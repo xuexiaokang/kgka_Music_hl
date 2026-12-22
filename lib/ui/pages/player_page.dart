@@ -38,16 +38,18 @@ import 'song_detail_page.dart';
 import 'desktop_lyrics_settings_page.dart';
 import 'rhythm_game/rhythm_game_page.dart';
 
-/// 歌词调色板（全部不透明实色，alpha 恒为 255）。
+/// 歌词调色板（全部不透明实色，alpha 恒为 255，统一冷蓝灰色相 H≈214°）。
 ///
 /// 层次由字号/字重 + 三档实色明度表达，不再用半透明白叠加：
-/// 高亮已唱纯白 ＞ 当前行未唱 #EDF0F4 ＞ 非高亮行 #DCE0E6 ＞ 译文 #D2D7DF。
-/// 配合更深的全屏黑色遮罩（顶部 .64 / 底部 .90），即使纯白封面落在最薄的上带，
-/// 四档颜色对比度也都 ≥ 4.5:1（见 _ArtworkBackground）。
+/// 高亮已唱纯白 ＞ 当前行未唱 #E3EAF3 ＞ 非高亮行 #B5C0CE ＞ 译文 #A8B4C3。
+/// 非高亮行/译文明度较上一版（#DCE0E6 L0.74 / #D2D7DF L0.68）下调约 0.22/0.23，
+/// 与纯白高亮的明度差由 0.26 拉开到 0.48/0.55，层次更分明、长看更沉稳。
+/// 配合加深的全屏黑色遮罩（顶部 .72 / 底部 .92），即使纯白封面落在最薄的上带，
+/// 非高亮行仍 ≥ 4.9:1、译文 ≥ 4.6:1（见 _ArtworkBackground）。
 const _lyricWhite = Color(0xFFFFFFFF);
-const _lyricActiveBase = Color(0xFFEDF0F4);
-const _lyricInactive = Color(0xFFDCE0E6);
-const _lyricTranslation = Color(0xFFD2D7DF);
+const _lyricActiveBase = Color(0xFFE3EAF3);
+const _lyricInactive = Color(0xFFB5C0CE);
+const _lyricTranslation = Color(0xFFA8B4C3);
 
 class PlayerPage extends StatefulWidget {
   const PlayerPage({
@@ -945,12 +947,12 @@ class _ArtworkBackgroundState extends State<_ArtworkBackground> {
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   colors: [
-                    // 歌词对比度兜底：即使封面接近纯白（模糊后上带仍亮），
-                    // .64/.76/.90 的竖向纯黑遮罩把背景压到 L≤0.11，
-                    // 配合不透明实色歌词，最坏情况下仍 ≥ 4.5:1。
-                    Colors.black.withValues(alpha: .64),
-                    Colors.black.withValues(alpha: .76),
-                    Colors.black.withValues(alpha: .90),
+                    // 歌词对比度兜底：非高亮行调暗后，遮罩同步加深为 .72/.82/.92
+                    // （叠加下方 6% 黑底后顶部实测 .737），把纯白封面也压到 L≈0.06，
+                    // 配合不透明实色歌词，四档颜色最坏情况下仍 ≥ 4.5:1。
+                    Colors.black.withValues(alpha: .72),
+                    Colors.black.withValues(alpha: .82),
+                    Colors.black.withValues(alpha: .92),
                   ],
                 ),
               ),
@@ -2860,8 +2862,8 @@ class _LyricViewportState extends State<_LyricViewport> {
     final subtitleFontSize = 20.0 * scale * baseScale;
 
     final lyricStyle = LyricStyles.default1.copyWith(
-      // 四档全部为不透明实色：高亮纯白 ＞ 当前行未唱 #EDF0F4 ＞ 非高亮 #DCE0E6
-      // ＞ 译文 #D2D7DF。不再用 .42/.55/.40 这类半透明白，避免亮背景透底发灰、
+      // 四档全部为不透明实色：高亮纯白 ＞ 当前行未唱 #E3EAF3 ＞ 非高亮 #B5C0CE
+      // ＞ 译文 #A8B4C3。不再用 .42/.55/.40 这类半透明白，避免亮背景透底发灰、
       // 暗背景叠底发雾；层次交给字号、字重与实色明度差。
       textStyle: Theme.of(context).textTheme.headlineSmall!.copyWith(
         color: _lyricInactive,

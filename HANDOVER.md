@@ -1626,3 +1626,28 @@ flutter analyze --no-fatal-infos --no-fatal-warnings
 - 对比度实测（最坏情况：纯白封面 + 遮罩，WCAG 相对亮度）：手机顶部 白 7.34 / 当前行未唱 6.42 / 非高亮 5.54 / 译文 5.08；车机顶部 6.69 / 5.85 / 5.05 / 4.63；中段均在 7.5:1 以上。四档全部 ≥ 4.5:1。层次 = 纯白高亮 ＞ #EDF0F4 当前行未唱 ＞ #DCE0E6 非高亮 ＞ #D2D7DF 译文（叠加字号/字重差）。
 - 验证：`flutter analyze --no-fatal-infos --no-fatal-warnings` 0 error（16 项既有 warning/info 不变）；`test/player_interaction_test.dart` 单测逐条通过，全套串行仍仅命中既有预期差异「车机歌词跳转」（`carMode` 下无 Flutter `LyricView`，报 `Bad state: No element`），其余在单测模式下通过（全套并发受本机环境影响偶发 `did not complete`，与改动无关）；`scripts\build-android.bat` exit 0（Gradle 100.7s），随后在清理未使用 import（`dart:ui`）后按最终提交 `d8c09c5` 重新构建 exit 0（Gradle 65.3s），终版 APK **33,007,117 B（31.5MB）**，md5 `99114cb12f1c0180eba2059ba5b4fcfa`，sha256 `fc1f3f4aa5e35d60475b0c89db58ddbb9527a637f9de7db26845877c00c6c038`（此前中间包 `78f6a6a0…` 已被覆盖），versionName `2026.12.01` / versionCode `20291`，正式证书 `76a87e47…c750`；`pubspec.lock` 构建后已还原。
 - 状态：已提交并推送，**未发版**；`update.md` `## 未发布` 段已改写为最终方案（覆盖续七十九的过渡方案）。下次发版仍须升到 `2026.12.02+20292`。
+
+---
+
+**2026-12-22 续八十一：歌词非高亮色二次调色——压暗明度、统一冷蓝灰、同步加深遮罩（未发版）**
+
+- 触发：用户反馈车机全屏歌词「非高亮元素明度过高，与高亮状态视觉区分度不足」，要求降低明度或微调色相，更沉稳、层次分明、与主题协调，并给出 Hex/RGB、CSS 对应属性与可读性说明。
+- 旧值问题：高亮 `#FFFFFF`（L=1.000）vs 非高亮 `#DCE0E6`（L=0.742）明度差仅 0.258，译文 `#D2D7DF`（L=0.676）更接近；色相 216° 但饱和度仅 17%，视觉上像「白字蒙了一层灰」而非独立层级；且车机当前行未唱与已唱高亮同为纯白，卡拉OK 推进无视觉区分。
+- 新调色板（全部不透明实色，色相统一 H≈214° 呼应默认主题蓝 `#1478FF` H215°）：
+
+  | 层级 | 旧值 | 新值 | RGB | L（WCAG 相对亮度） | H/S |
+  |---|---|---|---|---|---|
+  | 高亮已唱 | `#FFFFFF` | `#FFFFFF` | 255,255,255 | 1.000 | — |
+  | 当前行未唱 | `#EDF0F4` | `#E3EAF3` | 227,234,243 | 0.816 | 214°/40% |
+  | 非高亮行 | `#DCE0E6` | `#B5C0CE` | 181,192,206 | 0.520 | 214°/20% |
+  | 译文 | `#D2D7DF` | `#A8B4C3` | 168,180,195 | 0.449 | 213°/18% |
+
+  明度差：高亮→非高亮 0.258→**0.480**，高亮→译文 0.324→**0.551**；非高亮与译文仍保持 0.071 明度差 + 37sp Bold / 22sp Normal 的字号字重差。
+- 配套改动：
+  1. `CarLyricView.kt`：新增 `activeBaseColor` 字段/`setStyles` 键 `activeBaseColor`，`activeBasePaint` 改用该色（此前与 `activePaint` 同为纯白），当前行未唱 `#E3EAF3`、已唱高亮 `#FFFFFF`，逐字推进可见；默认常量 `DEFAULT_BASE_COLOR=0xFFB5C0CE`、`DEFAULT_ACTIVE_BASE_COLOR=0xFFE3EAF3`、`DEFAULT_TRANS_COLOR=0xFFA8B4C3`。
+  2. `car_player_service.dart` `_styles()`：`baseColor 0xFFB5C0CE / activeBaseColor 0xFFE3EAF3 / activeColor 0xFFFFFFFF / transColor 0xFFA8B4C3`。
+  3. `CarPlayerActivity.kt` `setDefaultBackground`：竖向遮罩 `.64/.76/.90`（`0xA3/0xC2/0xE6`）→ **`.70/.80/.92`（`0xB3/0xCC/0xEB`）**，补偿色值压暗损失的对比度。
+  4. `player_page.dart`：四档常量同步（手机端共用），`_ArtworkBackground` 黑遮罩 `.64/.76/.90` → `.72/.82/.92`（叠加 6% 黑底后顶部实测 .737）。
+- 对比度复核（纯白封面，WCAG）：车机最薄顶边（α.70，bg L0.0742）：白 8.45 / 当前行未唱 6.98 / 非高亮 **4.59** / 译文 3.84（22sp 大字下限 3:1 达标）；行锚点 32% 高度（α.764，bg L0.0452）：11.03 / 9.10 / **5.99** / **5.24**；中段（α.80）：12.63 / 10.43 / 7.15 / 5.58；底部（α.92）：＞14。默认/深色封面背景更暗，全线更高。手机最薄顶边（有效 α.737，bg L0.0635）：非高亮 4.9 / 译文 4.6，中段 ≥6。
+- 验证：`flutter analyze` 改动文件 0 error（仅既有 info/warning）；`scripts\build-android.bat` exit 0；APK **33,007,285 B（31.5MB）**，md5 `b61e726f8f4aac7d165109dcde00f8a8`，sha256 `52aaeefede6ac7702f7b5e464985aca742cde12970ff0b3c4955f892b3fa5286`，versionName `2026.12.01` / versionCode `20291`，正式证书 `76a87e47…c750`；`pubspec.lock` 已还原。
+- 状态：待提交推送（提交号见后续记录），**未发版**；发版仍须升到 `2026.12.02+20292`。

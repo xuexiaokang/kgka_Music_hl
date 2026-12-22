@@ -60,12 +60,16 @@ class CarLyricView @JvmOverloads constructor(
     private var paddingVerticalDp = 40f
 
     /**
-     * 歌词调色板（全部不透明纯色，alpha 恒为 255）：
-     * 高亮已唱 #FFFFFF ＞ 当前行未唱 #EDF0F4 ＞ 非高亮行 #DCE0E6 ＞ 译文 #D2D7DF。
-     * 层次由字号、字重与这三档实色明度共同表达，而非透明度——亮背景不会透底，
+     * 歌词调色板（全部不透明纯色，alpha 恒为 255，统一冷蓝灰色相 H≈214° 呼应默认主题蓝）：
+     * 高亮已唱 #FFFFFF ＞ 当前行未唱 #E3EAF3 ＞ 非高亮行 #B5C0CE ＞ 译文 #A8B4C3。
+     * 2026-12 二次调色：非高亮行/译文明度分别从 L0.74/0.68 降到 L0.52/0.45，
+     * 与纯白高亮的明度差不低于 0.48（旧 0.26），层次一眼可分；同时配套加深背景遮罩，
+     * 文本对比度仍全部 ≥ 4.5:1（详见 CarPlayerActivity.setDefaultBackground）。
+     * 层次由字号、字重与三档实色明度共同表达，而非透明度——亮背景不会透底，
      * 深背景也不会因为叠 alpha 出现灰雾。
      */
     private var baseColor = DEFAULT_BASE_COLOR
+    private var activeBaseColor = DEFAULT_ACTIVE_BASE_COLOR
     private var activeColor = Color.WHITE
     private var transColor = DEFAULT_TRANS_COLOR
     private var showTranslation = true
@@ -133,7 +137,7 @@ class CarLyricView @JvmOverloads constructor(
             maskFilter = null
         }
         activeBasePaint.apply {
-            color = activeColor or 0xFF000000.toInt()
+            color = activeBaseColor or 0xFF000000.toInt()
             textSize = pxSizeOf(activeSizeSp)
             clearShadowLayer()
             maskFilter = null
@@ -171,6 +175,7 @@ class CarLyricView @JvmOverloads constructor(
         paddingVerticalDp = (map["paddingVerticalDp"] as? Number)?.toFloat() ?: paddingVerticalDp
         // 颜色按不透明实色处理：忽略调用方 alpha，只取其 RGB，避免出现半透明字。
         (map["baseColor"] as? Number)?.let { baseColor = it.toInt() or 0xFF000000.toInt() }
+        (map["activeBaseColor"] as? Number)?.let { activeBaseColor = it.toInt() or 0xFF000000.toInt() }
         (map["activeColor"] as? Number)?.let { activeColor = it.toInt() or 0xFF000000.toInt() }
         (map["transColor"] as? Number)?.let { transColor = it.toInt() or 0xFF000000.toInt() }
         (map["showTranslation"] as? Boolean)?.let { showTranslation = it }
@@ -477,7 +482,8 @@ class CarLyricView @JvmOverloads constructor(
 
     companion object {
         /** 默认调色板（与 Dart 侧 CarPlayerService._styles() 保持一致）。 */
-        private val DEFAULT_BASE_COLOR = 0xFFDCE0E6.toInt()
-        private val DEFAULT_TRANS_COLOR = 0xFFD2D7DF.toInt()
+        private val DEFAULT_BASE_COLOR = 0xFFB5C0CE.toInt()
+        private val DEFAULT_ACTIVE_BASE_COLOR = 0xFFE3EAF3.toInt()
+        private val DEFAULT_TRANS_COLOR = 0xFFA8B4C3.toInt()
     }
 }
