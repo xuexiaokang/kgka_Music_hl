@@ -1761,4 +1761,4 @@ flutter analyze --no-fatal-infos --no-fatal-warnings
 - 做法：`CarCassetteView.kt` 与 5 张 `cassette6_body*.png`（主档 + `_t1.._t4`）整文件还原到 `512ee69^`（续八十六前）版本——米白提亮遮罩 `pWash`、`artLuma / averageLuma / washAlpha / WASH_*` 及底图标签纸区原有印刷文字 / 红黑条全部恢复；`update.md` `## 未发布` 段删除磁带标签纸条目。
 - 保留：其余歌词相关改动（续八十七不回退续七十九～八十五）。
 - 验证与产物：`CarCassetteView.kt` 及 5 张底图与 `512ee69^` 逐字节一致；重新构建 `scriptsuild-android.bat` exit 0（Gradle 16.3s），APK **33,007,033 B（31.5MB）**、md5 `6ce503a34bf8882f837871afc7a029a1`、sha256 `6c624b056fe031c7c83787a3a96b1ce86417d09e756706b445ffd49a86971e2a`——与续八十五（磁带改动前）的包**逐字节相同**，证明回退彻底；versionName `2026.12.01` / versionCode `20291`，正式证书 `76a87e47…c750`；`pubspec.lock` 已还原。
-- 状态：待提交推送，**未发版**；发版仍须升到 `2026.12.02+20292`。
+- 状态：已提交并推送（`5a3b25a`），**未发版**；发版仍须升到 `2026.12.02+20292`。
