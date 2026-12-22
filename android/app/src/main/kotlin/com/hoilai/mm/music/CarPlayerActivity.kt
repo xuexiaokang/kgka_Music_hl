@@ -2157,10 +2157,10 @@ class CarPlayerActivity : Activity() {
         )
         bgView.background = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
-            // 竖向纯黑 scrim .70 / .80 / .92：非高亮歌词明度下调后（#B5C0CE / #A8B4C3），
-            // 由更深的遮罩兜底对比度——纯白封面在最薄上带也只到 L≈0.074，非高亮行 4.59:1、
-            // 译文约 4.0:1（行锚点 32% 高度处分别 5.99:1 / 5.24:1），深色/默认背景更高。
-            intArrayOf(0xB3000000.toInt(), 0xCC000000.toInt(), 0xEB000000.toInt())
+            // 竖向纯黑 scrim .72 / .82 / .92：非高亮行改为中性灰 #B7B7B7（L0.474）后，
+            // 由遮罩兜底对比度——纯白封面在最薄上带（α.72）背景 L≈0.063，非高亮行 4.63:1、
+            // 译文 3.91:1；行锚点 32% 高度处（α.784）分别 5.94:1 / 5.01:1，深色/默认背景更高。
+            intArrayOf(0xB8000000.toInt(), 0xD1000000.toInt(), 0xEB000000.toInt())
         )
     }
 

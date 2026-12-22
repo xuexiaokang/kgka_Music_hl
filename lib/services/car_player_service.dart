@@ -200,12 +200,12 @@ class CarPlayerService {
 
   /// 车机原生歌词样式。
   ///
-  /// 所有颜色均为**不透明实色**（原生侧无模糊/阴影/透明渐隐），统一冷蓝灰色相 H≈214°
-  /// 呼应默认主题蓝 `#1478FF`：高亮已唱纯白 `#FFFFFF` ＞ 当前行未唱 `#E3EAF3`
-  /// ＞ 非高亮行 `#B5C0CE` ＞ 译文 `#A8B4C3`。非高亮行明度 L0.520（旧 0.742）、
-  /// 译文 L0.449（旧 0.676），与纯白高亮的明度差由 0.26 拉开到 0.48/0.55。
-  /// 层次由字号/字重与实色明度差表达；对比度由原生页更深的竖向黑色遮罩
-  /// （.70/.80/.92）兜底：纯白封面最薄上带非高亮行 4.59:1，行锚点处 5.99:1。
+  /// 所有颜色均为**不透明实色**（原生侧无模糊/阴影/透明渐隐），中性灰阶无色偏：
+  /// 高亮已唱纯白 `#FFFFFF` ＞ 当前行未唱 `#E4E4E4` ＞ 非高亮行 `#B7B7B7`
+  /// ＞ 译文 `#A8A8A8`。非高亮行按用户指定取 `#B7B7B7`（L0.474），与纯白高亮明度差
+  /// 0.526（旧蓝灰版 `#B5C0CE` 为 0.480，初版 `#DCE0E6` 仅 0.258），层次更沉稳分明。
+  /// 层次由字号/字重与实色明度差表达；对比度由原生页竖向黑色遮罩（.72/.82/.92）兜底：
+  /// 纯白封面最薄上带非高亮行 4.63:1，行锚点处 5.94:1。
   Map<String, dynamic> _styles() => {
         'activeSizeSp': 52.0,
         'inactiveSizeSp': 37.0,
@@ -213,10 +213,10 @@ class CarPlayerService {
         'lineGapDp': 21.0,
         'paddingHorizontalDp': 24.0,
         'paddingVerticalDp': 40.0,
-        'baseColor': 0xFFB5C0CE,
-        'activeBaseColor': 0xFFE3EAF3,
+        'baseColor': 0xFFB7B7B7,
+        'activeBaseColor': 0xFFE4E4E4,
         'activeColor': 0xFFFFFFFF,
-        'transColor': 0xFFA8B4C3,
+        'transColor': 0xFFA8A8A8,
         'showTranslation': true,
       };
 
