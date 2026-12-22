@@ -1727,3 +1727,19 @@ flutter analyze --no-fatal-infos --no-fatal-warnings
 - 注：恢复为上游半透明数值后，极端纯白封面下歌词对比度回落（与上游原版一致）；结构上仍保留清晰化改造（无模糊/阴影/渐隐/缩放过渡）。如后续要再提高对比度可从遮罩或 alpha 单点调整。
 - 验证：`flutter analyze` 改动文件 0 error（仅既有 info/warning）；`scripts\build-android.bat` exit 0（Gradle 约 65s）；APK **33,007,001 B（31.5MB）**，md5 `ecb1e5de145cd80faf5d3e05a86b0506`，sha256 `392c8f5f5a7eb2c6981db44c968a22d73bf5c7f0d4fb0ca952ac7a3a7279731b`，versionName `2026.12.01` / versionCode `20291`，正式证书 `76a87e47…c750`；`pubspec.lock` 已还原。
 - 状态：已提交并推送（`39676f0`），**未发版**；发版仍须升到 `2026.12.02+20292`。
+
+**2026-12-22 续八十五：车机全屏歌词配色对齐手机全屏参数（未发版）**
+
+- 触发：用户要求「车机全屏界面也按照手机的歌词配色参数」。
+- 手机全屏竖屏基准（`player_page.dart` `_LyricViewport`）：非高亮 `white .42`、当前行未唱 `white .55`、高亮已唱 `white`（1.0）、译文 `white .40`；车机按此对齐：
+
+  | 层级 | 车机旧值（续八十四，上游基准） | 本次对齐值 |
+  |---|---|---|
+  | 非高亮行 `baseColor` | `0x57FFFFFF`（白 34%） | **`0x6BFFFFFF`**（白 42%） |
+  | 当前行未唱 `activeBaseColor` | 未下发（同 activeColor 纯白） | **`0x8CFFFFFF`**（白 55%） |
+  | 高亮已唱 `activeColor` | `0xFFFFFFFF` | `0xFFFFFFFF`（不变） |
+  | 译文 `transColor` | `0x3DFFFFFF`（白 24%） | **`0x66FFFFFF`**（白 40%） |
+
+- 改动：`lib/services/car_player_service.dart` `_styles()` 恢复下发 `activeBaseColor` 并改为上述值；`CarLyricView.kt` 默认常量同步为 `0x6BFFFFFF / 0x8CFFFFFF / 0x66FFFFFF`。背景遮罩保持续八十四恢复的上游三段值（`0x67/0x9D/0xD7`）。
+- 验证：`flutter analyze` 改动文件 0 error（仅既有 info/warning）；`scripts\build-android.bat` exit 0（约 105s）；APK **33,007,033 B（31.5MB）**，md5 `6ce503a34bf8882f837871afc7a029a1`，sha256 `6c624b056fe031c7c83787a3a96b1ce86417d09e756706b445ffd49a86971e2a`，versionName `2026.12.01` / versionCode `20291`，正式证书 `76a87e47…c750`；`pubspec.lock` 已还原。
+- 状态：已提交并推送（见补号记录），**未发版**；发版仍须升到 `2026.12.02+20292`。

@@ -198,10 +198,11 @@ class CarPlayerService {
     };
   }
 
-  /// 车机原生歌词样式（对比度数值恢复上游原版基准）：
-  /// 非高亮行 `0x57FFFFFF`（白 34%）、当前行未唱与已唱高亮 `0xFFFFFFFF`、
-  /// 译文 `0x3DFFFFFF`（白 24%）。颜色按原值透传给原生 `CarLyricView`（不再强制不透明），
-  /// 背景遮罩同步恢复上游三段值（见 CarPlayerActivity.setDefaultBackground）。
+  /// 车机原生歌词样式（配色对齐手机全屏竖屏歌词）：
+  /// 非高亮行 白 42%（`0x6BFFFFFF`）、当前行未唱 白 55%（`0x8CFFFFFF`）、
+  /// 高亮已唱 纯白（`0xFFFFFFFF`）、译文 白 40%（`0x66FFFFFF`）。
+  /// 与 player_page.dart 全屏歌词 `alpha: .42 / .55 / .40` + `Colors.white` 一致，
+  /// 颜色按原值（含 alpha）透传给原生 `CarLyricView`。
   Map<String, dynamic> _styles() => {
         'activeSizeSp': 52.0,
         'inactiveSizeSp': 37.0,
@@ -209,9 +210,10 @@ class CarPlayerService {
         'lineGapDp': 21.0,
         'paddingHorizontalDp': 24.0,
         'paddingVerticalDp': 40.0,
-        'baseColor': 0x57FFFFFF,
+        'baseColor': 0x6BFFFFFF,
+        'activeBaseColor': 0x8CFFFFFF,
         'activeColor': 0xFFFFFFFF,
-        'transColor': 0x3DFFFFFF,
+        'transColor': 0x66FFFFFF,
         'showTranslation': true,
       };
 

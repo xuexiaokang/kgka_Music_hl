@@ -60,8 +60,9 @@ class CarLyricView @JvmOverloads constructor(
     private var paddingVerticalDp = 40f
 
     /**
-     * 歌词调色板（对比度数值恢复上游原版基准，颜色按原值保留 alpha 透传）：
-     * 非高亮行 白 34%（0x57FFFFFF）＞ 当前行未唱/高亮已唱 纯白 ＞ 译文 白 24%（0x3DFFFFFF）。
+     * 歌词调色板（配色对齐手机全屏歌词，颜色按原值保留 alpha 透传）：
+     * 高亮已唱 纯白 ＞ 当前行未唱 白 55%（0x8CFFFFFF）＞ 非高亮行 白 42%（0x6BFFFFFF）
+     * ＞ 译文 白 40%（0x66FFFFFF）。
      * 层次由字号、字重、颜色 alpha 与原生页背景遮罩共同表达；
      * 原生侧仍不叠加模糊/阴影/渐隐，保留清晰锐利的绘制路径。
      */
@@ -478,8 +479,8 @@ class CarLyricView @JvmOverloads constructor(
 
     companion object {
         /** 默认调色板（与 Dart 侧 CarPlayerService._styles() 保持一致）。 */
-        private val DEFAULT_BASE_COLOR = 0x57FFFFFF
-        private val DEFAULT_ACTIVE_BASE_COLOR = 0xFFFFFFFF.toInt()
-        private val DEFAULT_TRANS_COLOR = 0x3DFFFFFF
+        private val DEFAULT_BASE_COLOR = 0x6BFFFFFF
+        private val DEFAULT_ACTIVE_BASE_COLOR = 0x8CFFFFFF.toInt()
+        private val DEFAULT_TRANS_COLOR = 0x66FFFFFF
     }
 }
