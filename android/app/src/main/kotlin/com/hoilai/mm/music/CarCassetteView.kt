@@ -16,12 +16,11 @@ import android.view.View
  * [CASSETTE_EXPERIMENT] 实验性「卡式磁带」视觉，用于替代车机全屏的黑胶唱片盘图。
  *
  * 素材全部取自用户提供的写实磁带照片（960x622 正视高清图），坚持「原汁原味」：
- *  1. cassette6_body —— 原图外壳 / 螺丝 / 红条 / 黑条 / 边框 100% 原图像素保留；
+ *  1. cassette6_body —— 原图外壳 / 螺丝 / 红条 / 黑条 / 边框 / **全部标签文字**
+ *     （B、HD、POSITION NORMAL、90、Normal Bias 120μs EQ、A|60）100% 原图像素保留；
  *     照片纯白背景整圈抠掉（并做颜色外扩），塑料外侧不再有白边 / 白毛边；
- *     **整张标签纸（含 B、HD、POSITION NORMAL、90、Normal Bias 120μs EQ、A|60
- *     等全部印刷内容）已挖空**，只留外壳与窗口区；窗口内开口换成长条带基底色（磁带由动态层重绘）；
- *  2. 专辑封面整张铺满标签纸区（位于 body 之下；标签区已无任何印刷内容，
- *     整张纸面即专辑封面，无提亮遮罩 / 无文字叠层）；
+ *     米色纸底挖空（让封面透出）；窗口内开口换成长条带基底色（磁带由动态层重绘）；
+ *  2. 专辑封面只填进米色标签纸区，位于 body 之下，因此文字天然覆盖在封面之上；
  *  3. 卷轴 = 以各自齿轮轴心为圆心的**圆形带包**（满卷 R188 取自原图；
  *     空卷 R70 ≈ 真实磁带接近卷芯的半径，小于窗缘到轴心的距离 84–109，
  *     磁带用完后卷盘**缩离窗缘**露出黑底，而不是棕色贴边残留），
@@ -53,6 +52,8 @@ import android.view.View
 class CarCassetteView(context: Context) : View(context) {
 
     private var albumArt: Bitmap? = null
+    // 封面平均相对亮度（0=全黑，1=全白），换封面时算一次；用于自适应标签区提亮强度。
+    private var artLuma = -1f
     private var positionMs = 0L
     private var durationMs = 0L
 
@@ -75,6 +76,10 @@ class CarCassetteView(context: Context) : View(context) {
     private val pEdgeInner = Paint(Paint.ANTI_ALIAS_FLAG)
     private val pShadow = Paint(Paint.ANTI_ALIAS_FLAG)
     private val pEdgeOuter = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val pWash = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0x50FFF8EF.toInt()
+        style = Paint.Style.FILL
+    }
     private val labelPath = Path()
     private val srcRect = Rect()
     private val dstRect = RectF()
@@ -141,6 +146,11 @@ class CarCassetteView(context: Context) : View(context) {
         // 投影：下偏移量 ∝ 卷盘半径（光从上方来的俯仰角系数）
         private const val SHADOW_DROP = 0.12f
 
+        // 标签区提亮遮罩（米白）的强度上限与完全关闭阈值：
+        // 亮度 ≥ WASH_LUMA_FULL 的封面不叠遮罩，全黑封面用满 WASH_MAX_ALPHA。
+        private const val WASH_MAX_ALPHA = 0x50
+        private const val WASH_LUMA_FULL = 0.72f
+
         // 原图齿轮中心（可见孔半径约 54，抠图半径 58）
         private const val HUB_L = 284f * HI
         private const val HUB_R = 677f * HI
@@ -183,7 +193,46 @@ class CarCassetteView(context: Context) : View(context) {
 
     fun setAlbumArt(bmp: Bitmap?) {
         albumArt = bmp
+        artLuma = if (bmp != null) averageLuma(bmp) else -1f
         invalidate()
+    }
+
+    /**
+     * 缩略到 16×16 求平均相对亮度。
+     *
+     * 只在换封面时执行一次（换封面频率 = 切歌频率），256 次像素读取可忽略。
+     * 取整图平均而非标签区裁剪那部分：同一张专辑封面色调一致，且裁剪框依赖绘制尺寸，
+     * 放这里算会引入「尺寸变化 → 亮度变化 → 遮罩跳动」的耦合。
+     */
+    private fun averageLuma(src: Bitmap): Float {
+        val side = 16
+        val thumb = Bitmap.createScaledBitmap(src, side, side, true)
+        return try {
+            val px = IntArray(side * side)
+            thumb.getPixels(px, 0, side, 0, 0, side, side)
+            var sum = 0f
+            for (c in px) {
+                sum += 0.299f * ((c shr 16) and 0xFF) +
+                    0.587f * ((c shr 8) and 0xFF) +
+                    0.114f * (c and 0xFF)
+            }
+            sum / (px.size * 255f)
+        } finally {
+            // createScaledBitmap 在尺寸相同时直接返回入参，不能误回收调用方的封面
+            if (thumb !== src) thumb.recycle()
+        }
+    }
+
+    /**
+     * 自适应提亮强度：封面越暗叠得越多，浅色封面完全不叠。
+     *
+     * 亮度 ≥[WASH_LUMA_FULL] 时 α=0（浅色底上黑字本就清晰，再叠只会把画面洗白）；
+     * 全黑时用满 [WASH_MAX_ALPHA]（保持改造前的观感）。线性过渡避免切歌时明暗跳变。
+     */
+    private fun washAlpha(): Int {
+        if (artLuma < 0f) return WASH_MAX_ALPHA
+        val t = ((WASH_LUMA_FULL - artLuma) / WASH_LUMA_FULL).coerceIn(0f, 1f)
+        return (WASH_MAX_ALPHA * t).toInt()
     }
 
     /** 由 Activity 现有 tick 调用；卷盘宽度与齿轮角度都由绝对进度推导。 */
@@ -276,7 +325,7 @@ class CarCassetteView(context: Context) : View(context) {
         )
         canvas.scale(scale, scale)
 
-        // 1) 整张标签纸完全显示专辑封面（等比裁切填满；无印刷文字 / 无提亮遮罩）
+        // 1) 专辑封面填进米色标签纸区（等比裁切填满，轻微提亮让黑字可读）
         val art = albumArt
         if (art != null && art.width > 0 && art.height > 0) {
             canvas.save()
@@ -295,10 +344,15 @@ class CarCassetteView(context: Context) : View(context) {
             }
             dstRect.set(LABEL_L, LABEL_T, LABEL_R, LABEL_B)
             canvas.drawBitmap(art, srcRect, dstRect, pBitmap)
+            // 提亮 + 偏米色：让 shell 叠印的黑字在深色封面上仍可读（只提亮不压暗）。
+            // 强度按封面亮度自适应——原来固定 0x50，实测灰白色调封面被抹平成一片米白，
+            // 看上去等于没有封面（黑胶形态同一张图正常，可对照）。
+            pWash.alpha = washAlpha()
+            if (pWash.alpha > 0) canvas.drawRect(dstRect, pWash)
             canvas.restore()
         }
 
-        // 2) 外壳底图：外壳 / 红黑条 / 边框原样；标签纸区域已挖空（无印刷内容），窗内为带基底色
+        // 2) 外壳底图：文字 / 红黑条 / 边框原样，米色底透明、窗内为带基底色
         dstRect.set(0f, 0f, IMG_W, IMG_H)
         canvas.drawBitmap(shell, null, dstRect, pBitmap)
 
