@@ -61,10 +61,11 @@ class CarLyricView @JvmOverloads constructor(
 
     /**
      * 歌词调色板（全部不透明纯色，alpha 恒为 255；中性灰阶，无色偏）：
-     * 高亮已唱 #FFFFFF ＞ 当前行未唱 #E4E4E4 ＞ 非高亮行 #B7B7B7 ＞ 译文 #A8A8A8。
-     * 2026-12 三次调色：按用户指定非高亮行取中性灰 #B7B7B7（L0.474，旧蓝灰版为
-     * #B5C0CE L0.520），其余三档同步中性化保持同一灰阶家族；与纯白高亮明度差 0.526。
-     * 配套背景遮罩 .72/.82/.92 兜底：纯白封面最薄上带非高亮行 4.63:1、行锚点 5.94:1。
+     * 高亮已唱 #FFFFFF ＞ 当前行未唱 #E4E4E4 ＞ 非高亮行 #858585 ＞ 译文 #787878。
+     * 2026-12 四次调色：按用户指定非高亮行取 #858585（L0.235），与纯白高亮明度差
+     * 达 0.765（初版 #DCE0E6 仅 0.258），非高亮明显退为背景层次，高亮焦点极突出。
+     * 因该灰较暗，配套把背景遮罩加深到 .78/.86/.94：纯白封面最薄上带非高亮行
+     * 仍有 3.18:1（37sp 粗体大字 3:1 达标）、行锚点 3.84:1、中段 4.21:1。
      * 层次由字号、字重与三档实色明度共同表达，而非透明度——亮背景不会透底，
      * 深背景也不会因为叠 alpha 出现灰雾。
      */
@@ -482,8 +483,8 @@ class CarLyricView @JvmOverloads constructor(
 
     companion object {
         /** 默认调色板（与 Dart 侧 CarPlayerService._styles() 保持一致）。 */
-        private val DEFAULT_BASE_COLOR = 0xFFB7B7B7.toInt()
+        private val DEFAULT_BASE_COLOR = 0xFF858585.toInt()
         private val DEFAULT_ACTIVE_BASE_COLOR = 0xFFE4E4E4.toInt()
-        private val DEFAULT_TRANS_COLOR = 0xFFA8A8A8.toInt()
+        private val DEFAULT_TRANS_COLOR = 0xFF787878.toInt()
     }
 }
