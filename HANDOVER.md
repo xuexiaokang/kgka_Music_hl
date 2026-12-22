@@ -1703,4 +1703,4 @@ flutter analyze --no-fatal-infos --no-fatal-warnings
 
   结论：非高亮行 37sp 粗体大字（WCAG 大字下限 3:1）在所有位置达标（最差 3.18:1）；但低于普通正文 4.5:1，译文作为辅助信息 2.66~3.60:1（顶边低于 3:1）。默认/深色封面下背景更暗，数值更高。若实机觉得偏暗，可在 `#858585` 与 `#B7B7B7` 之间回取（如 `#9A9A9A`，需同步调回遮罩）。
 - 验证：`flutter analyze` 改动文件 0 error（仅既有 warning/info）；`scripts\build-android.bat` exit 0；APK **33,007,401 B（31.5MB）**，md5 `6d2102b51082953cf1eaf2f36212d39c`，sha256 `3c465a915ce5b545c6715f62394d3277f95ae47bae7b9070f75b02b53d8037f5`，versionName `2026.12.01` / versionCode `20291`，正式证书 `76a87e47…c750`；`pubspec.lock` 已还原。
-- 状态：待提交推送，**未发版**；发版仍须升到 `2026.12.02+20292`。
+- 状态：已提交并推送（`d0196ca`），**未发版**；发版仍须升到 `2026.12.02+20292`。
