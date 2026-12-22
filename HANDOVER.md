@@ -1671,4 +1671,4 @@ flutter analyze --no-fatal-infos --no-fatal-warnings
 - 改动文件：`CarLyricView.kt`（默认色常量）、`CarPlayerActivity.kt`（遮罩）、`car_player_service.dart`（`baseColor 0xFFB7B7B7 / activeBaseColor 0xFFE4E4E4 / activeColor 0xFFFFFFFF / transColor 0xFFA8A8A8`）、`player_page.dart`（四档常量）。
 - 对比度复核（纯白封面，WCAG）：车机最薄顶边 α.72：白 9.29 / 未唱 7.31 / 非高亮 **4.63** / 译文 3.91；行锚点 32%（α.784）：11.90 / 9.36 / **5.94** / **5.01**；中段（α.82）：13.58 / 10.68 / 6.77 / 5.71。手机最薄顶边（有效 α.737）：9.89 / 7.78 / **4.93** / 4.16；行锚点（有效 α.797）：12.45 / 9.79 / 6.21 / 5.24。默认/深色封面更高。
 - 验证：`flutter analyze` 改动文件 0 error；`scripts\build-android.bat` exit 0；APK **33,007,301 B（31.5MB）**，md5 `9df9c0b7e9d4fcc0370825275f80d904`，sha256 `653ee7b5dab466f9da3588d3a96a715dc3670ae5a10828e4686ff8be818ad58f`，versionName `2026.12.01` / versionCode `20291`，正式证书 `76a87e47…c750`；`pubspec.lock` 已还原。
-- 状态：待提交推送，**未发版**；发版仍须升到 `2026.12.02+20292`。
+- 状态：已提交并推送（`887eae4`），**未发版**；发版仍须升到 `2026.12.02+20292`。
