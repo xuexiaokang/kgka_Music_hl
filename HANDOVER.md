@@ -1752,4 +1752,4 @@ flutter analyze --no-fatal-infos --no-fatal-warnings
   2. **绘制逻辑**（`CarCassetteView.kt`）：删除米白提亮遮罩 `pWash`（`0x50FFF8EF`）及按封面亮度自适应的 `artLuma / averageLuma / washAlpha / WASH_MAX_ALPHA / WASH_LUMA_FULL`；`setAlbumArt` 只存位图并刷新；专辑封面继续 clip 到 `labelPath` 等比裁切铺满整张标签纸，之下无任何文字叠层或遮罩。
 - 注释同步：类头说明改为「标签纸全部印刷内容已挖空，整张纸面即专辑封面」。
 - 验证：离线合成预览（t3 底图叠橙色模拟封面）确认标签纸区域全部透出封面、无残留文字/红条；`scripts\build-android.bat` exit 0（约 78s）；APK **32,223,345 B（30.7MB）**，md5 `c9f3e683f4fe8c262e4f8f94d7082159`，sha256 `da6bf22871e9b6a79225a3c76f726a466044ad0661d3baafadd9f09db40385f2`，versionName `2026.12.01` / versionCode `20291`，正式证书 `76a87e47…c750`；`pubspec.lock` 已还原。
-- 状态：待提交推送，**未发版**；发版仍须升到 `2026.12.02+20292`。
+- 状态：已提交并推送（`512ee69`），**未发版**；发版仍须升到 `2026.12.02+20292`。
