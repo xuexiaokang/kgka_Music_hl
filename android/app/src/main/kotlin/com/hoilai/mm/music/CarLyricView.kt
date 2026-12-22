@@ -60,14 +60,10 @@ class CarLyricView @JvmOverloads constructor(
     private var paddingVerticalDp = 40f
 
     /**
-     * 歌词调色板（全部不透明纯色，alpha 恒为 255；中性灰阶，无色偏）：
-     * 高亮已唱 #FFFFFF ＞ 当前行未唱 #E4E4E4 ＞ 非高亮行 #858585 ＞ 译文 #787878。
-     * 2026-12 四次调色：按用户指定非高亮行取 #858585（L0.235），与纯白高亮明度差
-     * 达 0.765（初版 #DCE0E6 仅 0.258），非高亮明显退为背景层次，高亮焦点极突出。
-     * 因该灰较暗，配套把背景遮罩加深到 .78/.86/.94：纯白封面最薄上带非高亮行
-     * 仍有 3.18:1（37sp 粗体大字 3:1 达标）、行锚点 3.84:1、中段 4.21:1。
-     * 层次由字号、字重与三档实色明度共同表达，而非透明度——亮背景不会透底，
-     * 深背景也不会因为叠 alpha 出现灰雾。
+     * 歌词调色板（对比度数值恢复上游原版基准，颜色按原值保留 alpha 透传）：
+     * 非高亮行 白 34%（0x57FFFFFF）＞ 当前行未唱/高亮已唱 纯白 ＞ 译文 白 24%（0x3DFFFFFF）。
+     * 层次由字号、字重、颜色 alpha 与原生页背景遮罩共同表达；
+     * 原生侧仍不叠加模糊/阴影/渐隐，保留清晰锐利的绘制路径。
      */
     private var baseColor = DEFAULT_BASE_COLOR
     private var activeBaseColor = DEFAULT_ACTIVE_BASE_COLOR
@@ -126,37 +122,36 @@ class CarLyricView @JvmOverloads constructor(
         (sp * spScale).roundToInt().coerceAtLeast(1).toFloat()
 
     /**
-     * 统一应用样式。所有颜色在此强制归一为不透明色（防旧调用方传入半透明值），
-     * 字体只用真实粗体/常规体，并显式清掉任何残留 maskFilter / shadowLayer，
-     * 确保渲染路径只有「纯色字形 + 抗锯齿」这一条。
+     * 统一应用样式。颜色按传入值（含 alpha）原样使用，字体只用真实粗体/常规体，
+     * 并显式清掉任何残留 maskFilter / shadowLayer，确保渲染路径只有「字形 + 抗锯齿」这一条。
      */
     private fun applyPaints() {
         basePaint.apply {
-            color = baseColor or 0xFF000000.toInt()
+            color = baseColor
             textSize = pxSizeOf(inactiveSizeSp)
             clearShadowLayer()
             maskFilter = null
         }
         activeBasePaint.apply {
-            color = activeBaseColor or 0xFF000000.toInt()
+            color = activeBaseColor
             textSize = pxSizeOf(activeSizeSp)
             clearShadowLayer()
             maskFilter = null
         }
         activePaint.apply {
-            color = activeColor or 0xFF000000.toInt()
+            color = activeColor
             textSize = pxSizeOf(activeSizeSp)
             clearShadowLayer()
             maskFilter = null
         }
         transBasePaint.apply {
-            color = transColor or 0xFF000000.toInt()
+            color = transColor
             textSize = pxSizeOf(translationSizeSp)
             clearShadowLayer()
             maskFilter = null
         }
         transActivePaint.apply {
-            color = activeColor or 0xFF000000.toInt()
+            color = activeColor
             textSize = pxSizeOf(translationSizeSp)
             clearShadowLayer()
             maskFilter = null
@@ -174,11 +169,11 @@ class CarLyricView @JvmOverloads constructor(
         lineGapDp = (map["lineGapDp"] as? Number)?.toFloat() ?: lineGapDp
         paddingHorizontalDp = (map["paddingHorizontalDp"] as? Number)?.toFloat() ?: paddingHorizontalDp
         paddingVerticalDp = (map["paddingVerticalDp"] as? Number)?.toFloat() ?: paddingVerticalDp
-        // 颜色按不透明实色处理：忽略调用方 alpha，只取其 RGB，避免出现半透明字。
-        (map["baseColor"] as? Number)?.let { baseColor = it.toInt() or 0xFF000000.toInt() }
-        (map["activeBaseColor"] as? Number)?.let { activeBaseColor = it.toInt() or 0xFF000000.toInt() }
-        (map["activeColor"] as? Number)?.let { activeColor = it.toInt() or 0xFF000000.toInt() }
-        (map["transColor"] as? Number)?.let { transColor = it.toInt() or 0xFF000000.toInt() }
+        // 颜色按原值（含 alpha）透传，恢复上游原版对比度数值。
+        (map["baseColor"] as? Number)?.let { baseColor = it.toInt() }
+        (map["activeBaseColor"] as? Number)?.let { activeBaseColor = it.toInt() }
+        (map["activeColor"] as? Number)?.let { activeColor = it.toInt() }
+        (map["transColor"] as? Number)?.let { transColor = it.toInt() }
         (map["showTranslation"] as? Boolean)?.let { showTranslation = it }
         applyPaints()
         invalidateLayout()
@@ -483,8 +478,8 @@ class CarLyricView @JvmOverloads constructor(
 
     companion object {
         /** 默认调色板（与 Dart 侧 CarPlayerService._styles() 保持一致）。 */
-        private val DEFAULT_BASE_COLOR = 0xFF858585.toInt()
-        private val DEFAULT_ACTIVE_BASE_COLOR = 0xFFE4E4E4.toInt()
-        private val DEFAULT_TRANS_COLOR = 0xFF787878.toInt()
+        private val DEFAULT_BASE_COLOR = 0x57FFFFFF
+        private val DEFAULT_ACTIVE_BASE_COLOR = 0xFFFFFFFF.toInt()
+        private val DEFAULT_TRANS_COLOR = 0x3DFFFFFF
     }
 }

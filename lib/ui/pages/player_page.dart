@@ -38,19 +38,6 @@ import 'song_detail_page.dart';
 import 'desktop_lyrics_settings_page.dart';
 import 'rhythm_game/rhythm_game_page.dart';
 
-/// 歌词调色板（全部不透明实色，alpha 恒为 255，中性灰阶无色偏）。
-///
-/// 层次由字号/字重 + 三档实色明度表达，不再用半透明白叠加：
-/// 高亮已唱纯白 ＞ 当前行未唱 #E4E4E4 ＞ 非高亮行 #858585 ＞ 译文 #787878。
-/// 非高亮行按用户指定取 #858585（L0.235），与纯白高亮明度差 0.765（上一版 #B7B7B7 为 0.526），
-/// 高亮焦点突出、非高亮退居背景层次；译文同步压到 #787878 保持次级关系。
-/// 配合加深的全屏黑色遮罩（顶部 .78 / 底部 .94，另叠 6% 黑底），即使纯白封面落在最薄上带，
-/// 非高亮行仍 ≥ 3.3:1（大号粗体达标）、行锚点 4.0:1、中段 4.3:1（见 _ArtworkBackground）。
-const _lyricWhite = Color(0xFFFFFFFF);
-const _lyricActiveBase = Color(0xFFE4E4E4);
-const _lyricInactive = Color(0xFF858585);
-const _lyricTranslation = Color(0xFF787878);
-
 class PlayerPage extends StatefulWidget {
   const PlayerPage({
     super.key,
@@ -947,13 +934,9 @@ class _ArtworkBackgroundState extends State<_ArtworkBackground> {
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   colors: [
-                    // 歌词对比度兜底：非高亮行改为深灰 #858585 后，遮罩同步加深为 .78/.86/.94
-                    // （叠加下方 6% 黑底后顶部有效 .793），把纯白封面压到 L≈0.036，
-                    // 非高亮行最坏情况仍 ≥ 3.3:1（37sp 粗体大字达标），行锚点 4.0:1、
-                    // 中段 4.3:1；译文 #787878 顶边约 2.6:1、行锚点 3.1:1、中段 3.4:1。
-                    Colors.black.withValues(alpha: .78),
-                    Colors.black.withValues(alpha: .86),
-                    Colors.black.withValues(alpha: .94),
+                    Colors.black.withValues(alpha: .24),
+                    Colors.black.withValues(alpha: .46),
+                    const Color(0xCC07080A),
                   ],
                 ),
               ),
@@ -1608,7 +1591,7 @@ class _LandscapeLyricPanelState extends State<_LandscapeLyricPanel> {
           child: Text(
             player.isPreparing ? '正在准备音乐...' : '暂无歌词',
             style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-              color: _lyricInactive,
+              color: Colors.white.withValues(alpha: .62),
               fontWeight: FontWeight.w600,
             ),
           ),
@@ -1630,25 +1613,24 @@ class _LandscapeLyricPanelState extends State<_LandscapeLyricPanel> {
             controller: _lyricController,
             style: LyricStyles.default1.copyWith(
               textStyle: Theme.of(context).textTheme.titleLarge!.copyWith(
-                color: _lyricInactive,
+                color: Colors.white.withValues(alpha: .36),
                 fontSize: inactiveFontSize,
                 height: 1.24,
-                fontWeight: FontWeight.w500,
+                fontWeight: FontWeight.w600,
               ),
               activeStyle: Theme.of(context).textTheme.headlineMedium!.copyWith(
-                color: _lyricActiveBase,
+                color: Colors.white.withValues(alpha: .55),
                 fontSize: fontSize,
                 height: 1.24,
                 fontWeight: FontWeight.w700,
               ),
               translationStyle: Theme.of(context).textTheme.bodyMedium!
                   .copyWith(
-                    color: _lyricTranslation,
+                    color: Colors.white.withValues(alpha: .48),
                     fontSize: translationFontSize,
                     height: 1.24,
-                    fontWeight: FontWeight.w400,
+                    fontWeight: FontWeight.w500,
                   ),
-              translationActiveColor: _lyricWhite,
               lineGap: widget.compact ? 10 : 16,
               translationLineGap: 6,
               contentPadding: EdgeInsets.symmetric(
@@ -1659,7 +1641,7 @@ class _LandscapeLyricPanelState extends State<_LandscapeLyricPanel> {
               fadeRange: null,
               textAlign: TextAlign.left,
               contentAlignment: CrossAxisAlignment.start,
-              activeHighlightColor: _lyricWhite,
+              activeHighlightColor: Colors.white,
               // 关掉换行缩放淡入淡出：过渡帧的缩放重采样与半透明会造成瞬时发虚/闪烁。
               enableSwitchAnimation: false,
             ),
@@ -2304,8 +2286,8 @@ class _PosterLyricPreviewState extends State<_PosterLyricPreview> {
             widget.player.isPreparing ? '歌词加载中...' : '暂无歌词',
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.titleLarge?.copyWith(
-              color: _lyricInactive,
-              fontWeight: FontWeight.w700,
+              color: Colors.white.withValues(alpha: .78),
+              fontWeight: FontWeight.w800,
               fontSize: compact ? 15 : null,
             ),
           ),
@@ -2319,13 +2301,13 @@ class _PosterLyricPreviewState extends State<_PosterLyricPreview> {
     final current = lyrics[index];
     final next = index + 1 < lyrics.length ? lyrics[index + 1] : null;
     final currentStyle = Theme.of(context).textTheme.titleLarge!.copyWith(
-      color: _lyricWhite,
+      color: Colors.white.withValues(alpha: .96),
       fontSize: compact ? 15 : 24,
       height: 1.26,
       fontWeight: FontWeight.w700,
     );
     final nextStyle = Theme.of(context).textTheme.titleMedium!.copyWith(
-      color: _lyricTranslation,
+      color: Colors.white.withValues(alpha: .52),
       fontSize: compact ? 12 : 14,
       height: 1.24,
       fontWeight: FontWeight.w500,
@@ -2847,8 +2829,8 @@ class _LyricViewportState extends State<_LyricViewport> {
         child: Text(
           widget.isPreparing ? '正在准备音乐...' : '暂无歌词',
           style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-            color: _lyricInactive,
-            fontWeight: FontWeight.w700,
+            color: Colors.white,
+            fontWeight: FontWeight.w800,
             fontSize: widget.compact ? 15 : null,
           ),
         ),
@@ -2863,30 +2845,27 @@ class _LyricViewportState extends State<_LyricViewport> {
     final subtitleFontSize = 20.0 * scale * baseScale;
 
     final lyricStyle = LyricStyles.default1.copyWith(
-      // 四档全部为不透明实色：高亮纯白 ＞ 当前行未唱 #E4E4E4 ＞ 非高亮 #858585
-      // ＞ 译文 #787878。不再用 .42/.55/.40 这类半透明白，避免亮背景透底发灰、
-      // 暗背景叠底发雾；层次交给字号、字重与实色明度差。
       textStyle: Theme.of(context).textTheme.headlineSmall!.copyWith(
-        color: _lyricInactive,
+        color: Colors.white.withValues(alpha: .42),
         fontSize: inactiveFontSize,
         height: 1.24,
-        fontWeight: FontWeight.w500,
+        fontWeight: FontWeight.w600,
         letterSpacing: 0,
       ),
       activeStyle: Theme.of(context).textTheme.headlineMedium!.copyWith(
-        color: _lyricActiveBase,
+        color: Colors.white.withValues(alpha: .55),
         fontSize: mainFontSize,
         height: 1.24,
         fontWeight: FontWeight.w700,
         letterSpacing: 0,
       ),
       translationStyle: Theme.of(context).textTheme.titleLarge!.copyWith(
-        color: _lyricTranslation,
+        color: Colors.white.withValues(alpha: .40),
         fontSize: subtitleFontSize,
         height: 1.3,
         fontWeight: FontWeight.w400,
       ),
-      translationActiveColor: _lyricWhite,
+      translationActiveColor: Colors.white.withValues(alpha: .95),
       lineGap: 16 * scale * baseScale,
       translationLineGap: 6 * scale * baseScale,
       contentPadding: EdgeInsets.symmetric(
@@ -2901,7 +2880,7 @@ class _LyricViewportState extends State<_LyricViewport> {
       fadeRange: null,
       textAlign: TextAlign.left,
       contentAlignment: CrossAxisAlignment.start,
-      activeHighlightColor: _lyricWhite,
+      activeHighlightColor: Colors.white,
       // 关掉行切换的缩放/淡入淡出：过渡帧的缩放重采样与半透明是瞬时发虚与
       // 视觉闪烁的主要来源；换行直接到位，滚动仍保留缓动。
       enableSwitchAnimation: false,
@@ -3108,8 +3087,8 @@ class _LyricText extends StatelessWidget {
         line: line,
         positionListenable: positionListenable,
         style: style,
-        baseColor: _lyricInactive,
-        activeColor: _lyricWhite,
+        baseColor: Colors.white.withValues(alpha: .34),
+        activeColor: Colors.white,
         textDirection: Directionality.of(context),
         textAlign: textAlign,
         maxLines: 1,
@@ -3127,8 +3106,8 @@ class _LyricText extends StatelessWidget {
           line: line,
           positionListenable: positionListenable,
           style: style,
-          baseColor: _lyricInactive,
-          activeColor: _lyricWhite,
+          baseColor: Colors.white.withValues(alpha: .34),
+          activeColor: Colors.white,
           textDirection: Directionality.of(context),
           textAlign: textAlign,
           maxLines: null,

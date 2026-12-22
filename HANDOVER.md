@@ -1704,3 +1704,26 @@ flutter analyze --no-fatal-infos --no-fatal-warnings
   结论：非高亮行 37sp 粗体大字（WCAG 大字下限 3:1）在所有位置达标（最差 3.18:1）；但低于普通正文 4.5:1，译文作为辅助信息 2.66~3.60:1（顶边低于 3:1）。默认/深色封面下背景更暗，数值更高。若实机觉得偏暗，可在 `#858585` 与 `#B7B7B7` 之间回取（如 `#9A9A9A`，需同步调回遮罩）。
 - 验证：`flutter analyze` 改动文件 0 error（仅既有 warning/info）；`scripts\build-android.bat` exit 0；APK **33,007,401 B（31.5MB）**，md5 `6d2102b51082953cf1eaf2f36212d39c`，sha256 `3c465a915ce5b545c6715f62394d3277f95ae47bae7b9070f75b02b53d8037f5`，versionName `2026.12.01` / versionCode `20291`，正式证书 `76a87e47…c750`；`pubspec.lock` 已还原。
 - 状态：已提交并推送（`d0196ca`），**未发版**；发版仍须升到 `2026.12.02+20292`。
+
+**2026-12-22 续八十四：歌词对比度数值恢复上游原版（未发版）**
+
+- 触发：用户要求「歌词的对比度恢复上游原版的数值」，撤销续七十九～八十三对歌词色值/透明度/遮罩的调整，回到合并基准 `30b29b1`（上游 5.0.0 原版数值）；只恢复**对比度相关数值**，保留此前的清晰化结构改动（无模糊、无文字阴影、无换行缩放淡入淡出、无上下渐隐/整屏 ShaderMask、真实粗体 + 整像素字号/基线）。
+- 恢复后的数值（逐项对齐 `30b29b1`）：
+
+  | 场景 | 数值 |
+  |---|---|
+  | 手机全屏竖屏歌词 | 非高亮 `Colors.white.withValues(alpha: .42)` / 当前行未唱 `.55` / 译文 `.40` / 翻译高亮 `.95` / 高亮底色与已唱 `Colors.white` |
+  | 手机横屏面板 | 非高亮 `.36` / 未唱 `.55` / 译文 `.48`（删除新增的 `translationActiveColor`，回到 `default1` 默认纯白）；字重回 w600 / w500 |
+  | 海报歌词预览 | 当前行 `.96` / 下一行 `.52` / 空态 `.78`（w800） |
+  | `_LyricText` 逐字画笔 | 未唱白 `.34` / 已唱纯白 |
+  | 手机全屏背景遮罩 | `.24 / .46 / 0xCC07080A`（另叠 6% 黑底） |
+  | 车机样式下发 | `baseColor 0x57FFFFFF`（白 34%）、`activeColor 0xFFFFFFFF`、`transColor 0x3DFFFFFF`（白 24%）；不再下发 `activeBaseColor` |
+  | 车机原生 `CarLyricView` | 解除 `or 0xFF000000` 强制不透明，颜色含 alpha 透传；默认常量恢复 `0x57FFFFFF / 0xFFFFFFFF / 0x3DFFFFFF` |
+  | 车机背景遮罩 | 恢复 `0x67000000 / 0x9D000000 / 0xD7000000`（上段 .40 / 中段 .62 / 下段 .84） |
+  | 空态文字 | 横屏 `white .62`、全屏 `Colors.white`（w800）、预览 `white .78`（w800） |
+
+- 已删除 `player_page.dart` 顶部自定义调色板常量（`_lyricWhite / _lyricActiveBase / _lyricInactive / _lyricTranslation`），各场景恢复上游内联写法。
+- 改动文件：`lib/ui/pages/player_page.dart`、`lib/services/car_player_service.dart`、`android/.../CarLyricView.kt`、`android/.../CarPlayerActivity.kt`、`update.md`、`HANDOVER.md`。
+- 注：恢复为上游半透明数值后，极端纯白封面下歌词对比度回落（与上游原版一致）；结构上仍保留清晰化改造（无模糊/阴影/渐隐/缩放过渡）。如后续要再提高对比度可从遮罩或 alpha 单点调整。
+- 验证：`flutter analyze` 改动文件 0 error（仅既有 info/warning）；`scripts\build-android.bat` exit 0（Gradle 约 65s）；APK **33,007,001 B（31.5MB）**，md5 `ecb1e5de145cd80faf5d3e05a86b0506`，sha256 `392c8f5f5a7eb2c6981db44c968a22d73bf5c7f0d4fb0ca952ac7a3a7279731b`，versionName `2026.12.01` / versionCode `20291`，正式证书 `76a87e47…c750`；`pubspec.lock` 已还原。
+- 状态：待提交推送，**未发版**；发版仍须升到 `2026.12.02+20292`。

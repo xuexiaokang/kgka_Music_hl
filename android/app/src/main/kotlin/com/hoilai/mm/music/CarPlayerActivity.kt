@@ -149,7 +149,6 @@ class CarPlayerActivity : Activity() {
     private var songHash = ""              // 供 Flutter 侧从队列定位当前歌曲
     private var lyricScale = 0.68f          // 歌词字号缩放档位（标准 0.68，原生 SharedPreferences 持久化）
     // Flutter 外观开关（液态玻璃），经 meta 下发并落原生 prefs 供 onCreate 首帧使用。
-    // 歌词景深模糊/亮度自适应已移除：歌词改用不透明实色 + 更深背景遮罩保证清晰与对比度。
     private var liquidGlassEnabled = true
 
     companion object {
@@ -2157,10 +2156,9 @@ class CarPlayerActivity : Activity() {
         )
         bgView.background = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
-            // 竖向纯黑 scrim .78 / .86 / .94：非高亮行改为深中性灰 #858585（L0.235）后，
-            // 遮罩同步加深兜底——纯白封面最薄上带（α.78）背景 L≈0.040，非高亮行 3.18:1、
-            // 译文 2.66:1；行锚点 32% 高度处（α.831）分别 3.84:1 / 3.21:1；中段 4.21 / 3.52。
-            intArrayOf(0xC7000000.toInt(), 0xDB000000.toInt(), 0xF0000000.toInt())
+            // 竖向 scrim [.32,.56,.82] 叠加 Flutter 的整屏 flat black .12（按 alpha 合成 a+.12*(1-a)）
+            // —— 歌词对比度数值恢复上游原版基准。
+            intArrayOf(0x67000000, 0x9D000000.toInt(), 0xD7000000.toInt())
         )
     }
 

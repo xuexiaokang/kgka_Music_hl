@@ -198,15 +198,10 @@ class CarPlayerService {
     };
   }
 
-  /// 车机原生歌词样式。
-  ///
-  /// 所有颜色均为**不透明实色**（原生侧无模糊/阴影/透明渐隐），中性灰阶无色偏：
-  /// 高亮已唱纯白 `#FFFFFF` ＞ 当前行未唱 `#E4E4E4` ＞ 非高亮行 `#858585`
-  /// ＞ 译文 `#787878`。非高亮行按用户指定取 `#858585`（L0.235），与纯白高亮明度差
-  /// 0.765（上一版 `#B7B7B7` 为 0.526，初版 `#DCE0E6` 仅 0.258），高亮焦点突出、
-  /// 非高亮退居背景层。层次由字号/字重与实色明度差表达；对比度由原生页竖向黑色遮罩
-  /// （.78/.86/.94）兜底：纯白封面最薄上带非高亮行 3.18:1（37sp 粗体大字达标），
-  /// 行锚点处 3.84:1、中段 4.21:1；译文 2.66 / 3.21 / 3.52:1。
+  /// 车机原生歌词样式（对比度数值恢复上游原版基准）：
+  /// 非高亮行 `0x57FFFFFF`（白 34%）、当前行未唱与已唱高亮 `0xFFFFFFFF`、
+  /// 译文 `0x3DFFFFFF`（白 24%）。颜色按原值透传给原生 `CarLyricView`（不再强制不透明），
+  /// 背景遮罩同步恢复上游三段值（见 CarPlayerActivity.setDefaultBackground）。
   Map<String, dynamic> _styles() => {
         'activeSizeSp': 52.0,
         'inactiveSizeSp': 37.0,
@@ -214,10 +209,9 @@ class CarPlayerService {
         'lineGapDp': 21.0,
         'paddingHorizontalDp': 24.0,
         'paddingVerticalDp': 40.0,
-        'baseColor': 0xFF858585,
-        'activeBaseColor': 0xFFE4E4E4,
+        'baseColor': 0x57FFFFFF,
         'activeColor': 0xFFFFFFFF,
-        'transColor': 0xFF787878,
+        'transColor': 0x3DFFFFFF,
         'showTranslation': true,
       };
 
