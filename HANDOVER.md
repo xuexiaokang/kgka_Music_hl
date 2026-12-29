@@ -1796,3 +1796,16 @@ flutter analyze --no-fatal-infos --no-fatal-warnings
 - 产物：`scripts\build-android.bat` exit 0（Gradle 约 145s）；APK 55,661,979 B（53.1MB），md5 `1fb57ae1597490c86bafe695d128a5d6`，versionName `2026.12.01` / versionCode `20291`，正式证书 `76a87e47…c750`。
 - 模拟器验证（MuMu 实例 0）：安装覆盖后冷启动自动续播《过火》正常；`logcat` 中 `decide(` 计数 0（修复前约 4~5 条/秒；12s 启动 + 40s 车机全屏播放均为 0），`[gate]` 仅剩功能性日志；车机全屏（`CarPlayerActivity`）磁带/封面/卷盘/齿轮/歌词高亮显示正常，无 FATAL/E/flutter；截图 `p1.png` / `p2.png`。
 - 状态：待提交推送 `origin/master`，**未发版**（发版须升 `2026.12.02+20292`）。
+
+---
+
+**2026-12-30 续九十（发版）：新建 v2026.12.02+20292，收口上游 4.1.0 合并、歌词清晰化与资源占用优化**
+
+- 触发：用户「发版」。策略：新建 `v2026.12.02+20292`，保留线上 `v2026.12.01` / `v2026.11.29` 旧 Release。
+- 版本号：`pubspec.yaml` `2026.12.01+20291` → `2026.12.02+20292`，`app_config.dart` 同步；`update.md`「## 未发布」→「## v2026.12.02」（合并上游 4.1.0、全屏歌词清晰化、decide 热路径移除与 CPU→GPU 减负三段内容），发版提交 `1b848cf`（仅 3 文件 +4/-4：版本号 + 日志标题）。
+- 流程（§6 本地构建 + 手动发布）：先 push `origin/master`（`d73ef67..1b848cf`）→ `scripts\build-android.bat` exit 0（Gradle 82.0s）→ `git checkout -- pubspec.lock` → Git Data API 建 annotated tag object `62acf37` → `POST /git/refs` 建 `refs/tags/v2026.12.02` → `POST /releases`（id `502685102`，名称 `v2026.12.02+20292 · 合并上游 4.1.0、歌词清晰化与资源占用优化`，正文 2921 字符取自 update.md `## v2026.12.02` 段 + versionCode/versionName/签名行，`make_latest=true`）→ 上传资产 `jiujiu-music-v2026.12.02-20292.apk`（55,663,243 B，state=uploaded）。
+- 凭据踩坑：`~/.git-credentials.bak` 的 `ghp_` token 已失效（401 Bad credentials），`~/.git-credentials` 的 `gho_` token 有效；发布脚本已改为候选 token 逐个校验后使用。
+- APK 实证：55,663,243 B（53.1MB）/ md5 `e8f4eb454229caf63956e350dd583aa9` / sha256 `18b56d957811ea5454a6acb3a57c57e756e0486530371866ddf8d2173fad79d1`；`aapt2 dump badging` = versionCode **20292** / versionName **2026.12.02** / label 九九音乐；`apksigner verify --print-certs` 正式证书 `76a87e47…c750`（与历史一致）。
+- 线上验证：`GET /releases/latest` = `v2026.12.02` ✅；`/releases?per_page=3` 依次 `v2026.12.02` / `v2026.12.01` / `v2026.11.29`（旧版保留）；`/git/ref/tags/v2026.12.02` 为 annotated object（type=tag）指向 commit `1b848cf`。
+- 装包验证（MuMu 实例 0）：覆盖安装后 `dumpsys package` versionCode 20292 / versionName 2026.12.02；冷启动自动续播《求佛》`start-attempt=1 stable`，`decide(` 日志计数 0，无 FATAL / AndroidRuntime / E/flutter；截图 `p3.png`。
+- 状态：**已发版**（本地 `1b848cf` = origin/master = 远端 tag `v2026.12.02` = latest Release）。`pubspec.lock` 构建后已还原；工作区仅余未跟踪调试截图与构建日志。
