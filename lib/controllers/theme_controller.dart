@@ -13,6 +13,8 @@ import '../ui/adaptive_layout.dart';
 /// 管理：
 /// - 全局种子色（影响配色方案）
 /// - 自定义全局背景图（开关 + 图片路径 + 透明度）
+/// - 播放器背景模糊半径（只影响播放页封面背景）
+/// - 切歌时背景与封面的交叉淡化过渡
 ///
 /// 通过 SharedPreferences 持久化，通过 ChangeNotifier 驱动 UI 重建。
 class ThemeController extends ChangeNotifier {
@@ -22,12 +24,15 @@ class ThemeController extends ChangeNotifier {
 
   static ThemeController? _instance;
   static ThemeController get instance => _instance!;
+  static ThemeController? get maybeInstance => _instance;
 
   // ===== SharedPreferences keys =====
   static const _seedColorKey = 'theme.seed_color';
   static const _bgEnabledKey = 'theme.bg_enabled';
   static const _bgImagePathKey = 'theme.bg_image_path';
   static const _bgOpacityKey = 'theme.bg_opacity';
+  static const _playerBgBlurKey = 'theme.player_bg_blur';
+  static const _coverCrossfadeEnabledKey = 'theme.cover_crossfade_enabled';
   static const _landscapeEnabledKey = 'theme.landscape_enabled';
   static const _carModeEnabledKey = 'theme.car_mode_enabled';
   static const _fontScaleKey = 'theme.font_scale';
@@ -41,6 +46,18 @@ class ThemeController extends ChangeNotifier {
 
   /// 全局字体大小档位（1.0 = 标准，1.1 = 大，1.2 = 特大）。
   static const fontScaleOptions = [1.0, 1.1, 1.2];
+
+  /// 播放器背景模糊半径上限（px）。
+  static const double maxPlayerBackgroundBlur = 80.0;
+
+  /// 播放器背景模糊半径的刻度间隔（px）。
+  ///
+  /// 滑条每个可选值是 0、5、10 … 80。用离散刻度而不是连续值，是因为
+  /// 模糊半径再细分肉眼也分辨不出，反而让「调到哪一档」变得难以复现。
+  static const double playerBackgroundBlurStep = 5.0;
+
+  /// 播放器背景模糊半径默认值（px）。
+  static const double defaultPlayerBackgroundBlur = 30.0;
 
   /// 车机模式下文字放大倍数（远距离观看更清晰）。
   static const double carModeFontScaleFactor = 1.12;
@@ -62,6 +79,8 @@ class ThemeController extends ChangeNotifier {
   bool _backgroundEnabled = false;
   String? _backgroundImagePath;
   double _backgroundOpacity = 0.15;
+  double _playerBackgroundBlur = defaultPlayerBackgroundBlur;
+  bool _coverCrossfadeEnabled = true;
   bool _landscapeEnabled = false;
   bool _carModeEnabled = false;
   double _fontScale = 1.0;
@@ -85,6 +104,16 @@ class ThemeController extends ChangeNotifier {
   bool get backgroundEnabled => _backgroundEnabled;
   String? get backgroundImagePath => _backgroundImagePath;
   double get backgroundOpacity => _backgroundOpacity;
+
+  /// 播放器背景模糊半径（px）。0 表示不模糊。
+  ///
+  /// 只作用于播放页封面背景，不影响应用全局背景图，与 [liquidGlassEnabled] 无关。
+  double get playerBackgroundBlur => _playerBackgroundBlur;
+
+  /// 切歌时背景与封面是否做交叉淡化过渡。
+  ///
+  /// 关闭后切歌即时切换，与改动前一致。默认开启。
+  bool get coverCrossfadeEnabled => _coverCrossfadeEnabled;
   bool get landscapeEnabled => _landscapeEnabled;
   bool get carModeEnabled => _carModeEnabled;
 
@@ -120,9 +149,14 @@ class ThemeController extends ChangeNotifier {
     // 否则默认关闭。用户手动开关过后键一定存在，永不覆盖用户选择。
     if (prefs.containsKey(_carModeEnabledKey)) {
       _carModeEnabled = prefs.getBool(_carModeEnabledKey) ?? false;
-      _fontScale = prefs.getDouble(_fontScaleKey) ?? 1.0;
     } else {
       _carModeEnabled = _isAutomotiveDevice;
+    }
+    final savedFontScale = prefs.getDouble(_fontScaleKey);
+    if (savedFontScale != null && fontScaleOptions.contains(savedFontScale)) {
+      _fontScale = savedFontScale;
+    } else {
+      _fontScale = 1.0;
     }
     final opacity = prefs.getDouble(_bgOpacityKey);
     if (opacity != null) {
@@ -130,6 +164,20 @@ class ThemeController extends ChangeNotifier {
     }
     final themeModeValue = prefs.getString(_themeModeKey);
     _liquidGlassEnabled = prefs.getBool(_liquidGlassEnabledKey) ?? true;
+    final blur = prefs.get(_playerBgBlurKey);
+    _playerBackgroundBlur = blur is num && blur.isFinite
+        ? _normalizePlayerBlur(blur.toDouble())
+        : (_liquidGlassEnabled ? defaultPlayerBackgroundBlur : 0.0);
+    // 只在升级时沿用旧设置。此后切换视觉特效不再改写背景模糊。
+    if (blur is! double || blur != _playerBackgroundBlur) {
+      try {
+        await prefs.setDouble(_playerBgBlurKey, _playerBackgroundBlur);
+      } catch (error) {
+        // 首帧前读取主题，迁移写入失败仍可使用这次读到的偏好。
+        debugPrint('[KA Music][theme] background blur migration failed: $error');
+      }
+    }
+    _coverCrossfadeEnabled = prefs.getBool(_coverCrossfadeEnabledKey) ?? true;
     _carModeScale = prefs.getDouble(_carModeScaleKey) ?? 1.15;
     _autoFullscreenOnStart = prefs.getBool(_autoFullscreenOnStartKey) ?? false;
     if (themeModeValue != null) {
@@ -142,23 +190,40 @@ class ThemeController extends ChangeNotifier {
     applyOrientations(AdaptiveLayout.isTabletByPlatform());
     notifyListeners();
 
-    // 预缓存自定义背景图，避免页面切换时出现纯色闪烁
+    // 预缓存自定义背景图，避免页面切换时出现纯色闪烁（fork）。
     if (_backgroundEnabled && _backgroundImagePath != null) {
-      backgroundImageProvider(_backgroundImagePath!).resolve(ImageConfiguration.empty);
+      backgroundImageProvider(
+        _backgroundImagePath!,
+      ).resolve(ImageConfiguration.empty);
     }
   }
 
-  /// 自定义背景图的统一解码配置。
+  @override
+  void dispose() {
+    if (identical(_instance, this)) {
+      _instance = null;
+    }
+    super.dispose();
+  }
+
+  /// 自定义背景图的统一解码配置（fork）。
   ///
-  /// 原先 main.dart 与这里各自 new 一个 `FileImage`：① 都是**原尺寸**解码，用户选一张
-  /// 4000×3000 手机照片即 4000×3000×4≈46MB 常驻图像缓存；② 两处 key 不同，等于同一张图
-  /// 解码两次。统一为 1080px 宽降采样 + 同一 provider 配置，既封顶单图内存，又命中同一缓存项。
-  /// 背景以 `BoxFit.cover` 铺满并叠半透明遮罩，1080 宽在观感上无差异。
+  /// 统一为 1080px 宽降采样 + 同一 provider 配置，既封顶单图内存，
+  /// 又让 main.dart 与播放页/设置页命中同一 ImageCache 缓存项。
   static ImageProvider backgroundImageProvider(String path) => ResizeImage(
     FileImage(File(path)),
     width: 1080,
     allowUpscaling: false,
   );
+
+  /// 设置「启动后自动进入全屏播放界面」（fork）。
+  Future<void> setAutoFullscreenOnStart(bool enabled) async {
+    if (_autoFullscreenOnStart == enabled) return;
+    _autoFullscreenOnStart = enabled;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_autoFullscreenOnStartKey, enabled);
+    notifyListeners();
+  }
 
   /// 设置全局外观模式（跟随系统/浅色/深色）。
   /// 设置是否启用液态玻璃动效。
@@ -235,15 +300,6 @@ class ThemeController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 设置「启动后自动进入全屏播放界面」。
-  Future<void> setAutoFullscreenOnStart(bool enabled) async {
-    if (_autoFullscreenOnStart == enabled) return;
-    _autoFullscreenOnStart = enabled;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_autoFullscreenOnStartKey, enabled);
-    notifyListeners();
-  }
-
   /// 动态应用屏幕方向锁定/解锁。
   void applyOrientations(bool isTablet) {
     if (_lastAppliedIsTablet == isTablet &&
@@ -289,6 +345,43 @@ class ThemeController extends ChangeNotifier {
     notifyListeners();
   }
 
+  static double _normalizePlayerBlur(double value) {
+    final bounded = value.clamp(0.0, maxPlayerBackgroundBlur);
+    return (bounded / playerBackgroundBlurStep).round() * playerBackgroundBlurStep;
+  }
+
+  Future<void> setPlayerBackgroundBlur(double blur) async {
+    if (!blur.isFinite) return;
+    final bounded = _normalizePlayerBlur(blur);
+    if (_playerBackgroundBlur == bounded) return;
+    _playerBackgroundBlur = bounded;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setDouble(_playerBgBlurKey, bounded);
+    notifyListeners();
+  }
+
+  /// 开启/关闭切歌时的背景与封面交叉淡化过渡。
+  Future<void> setCoverCrossfadeEnabled(bool enabled) async {
+    if (_coverCrossfadeEnabled == enabled) return;
+    _coverCrossfadeEnabled = enabled;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_coverCrossfadeEnabledKey, enabled);
+    notifyListeners();
+  }
+
+  /// 仅从路径 basename 解析合法图片扩展名，避免父目录含点号（如 `com.kgka.music`）导致截断错误路径。
+  @visibleForTesting
+  static String extractBackgroundExtension(String filePath) {
+    final normalized = filePath.replaceAll('\\', '/');
+    final slash = normalized.lastIndexOf('/');
+    final baseName = slash >= 0 ? normalized.substring(slash + 1) : normalized;
+    final dot = baseName.lastIndexOf('.');
+    if (dot <= 0 || dot == baseName.length - 1) return '.jpg';
+    final ext = baseName.substring(dot);
+    if (!RegExp(r'^\.[a-zA-Z0-9]{1,8}$').hasMatch(ext)) return '.jpg';
+    return ext.toLowerCase();
+  }
+
   /// 从相册选择图片并复制到应用永久目录。
   ///
   /// 返回是否成功设置。
@@ -304,17 +397,26 @@ class ThemeController extends ChangeNotifier {
     final sourceFile = File(xFile.path);
     if (!await sourceFile.exists()) return false;
 
-    // 复制到应用文档目录，避免临时文件被系统清理
+    // 复制到应用文档目录，使用时间戳文件名避免复用同路径命中旧 ImageCache。
     final docsDir = await getApplicationDocumentsDirectory();
-    final ext = xFile.path.contains('.') 
-        ? xFile.path.substring(xFile.path.lastIndexOf('.')) 
-        : '.jpg';
-    final permanentPath = '${docsDir.path}/bg_custom$ext';
+    final ext = extractBackgroundExtension(xFile.path);
+    final permanentPath =
+        '${docsDir.path}${Platform.pathSeparator}bg_custom_${DateTime.now().millisecondsSinceEpoch}$ext';
     await sourceFile.copy(permanentPath);
 
+    final previousPath = _backgroundImagePath;
     await setBackgroundImagePath(permanentPath);
     if (!_backgroundEnabled) {
       await setBackgroundEnabled(true);
+    }
+    if (previousPath != null && previousPath != permanentPath) {
+      FileImage(File(previousPath)).evict();
+      try {
+        final prevFile = File(previousPath);
+        if (await prevFile.exists()) {
+          await prevFile.delete();
+        }
+      } catch (_) {}
     }
     return true;
   }
@@ -323,6 +425,7 @@ class ThemeController extends ChangeNotifier {
   Future<void> clearBackgroundImage() async {
     final path = _backgroundImagePath;
     if (path != null) {
+      FileImage(File(path)).evict();
       try {
         final file = File(path);
         if (await file.exists()) {

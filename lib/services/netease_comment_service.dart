@@ -3,7 +3,6 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
-import '../models/music_models.dart';
 import 'comment_models.dart';
 
 /// 网易云评论数据源。
@@ -40,12 +39,13 @@ class NeteaseCommentService implements MusicCommentService {
 
   @override
   Future<CommentPageData> fetchComments({
-    required Song song,
+    required CommentSubject subject,
     required CommentKind kind,
     required int page,
     required int pageSize,
   }) async {
-    final songId = (song.albumAudioId ?? song.id).trim();
+    final song = subject.song;
+    final songId = song == null ? '' : (song.albumAudioId ?? song.id).trim();
     if (songId.isEmpty) {
       throw CommentException('缺少网易云歌曲 id，无法加载评论');
     }
@@ -80,9 +80,9 @@ class NeteaseCommentService implements MusicCommentService {
         .map(_parseComment)
         .toList(growable: false);
     final total = _asInt(json['total']) ?? 0;
-    // 有总量却解析不出任何评论，说明接口结构变了或被风控（返回空数组），
-    // 直接把原因抛出来，避免界面上一句“还没有评论”把问题盖住。
-    if (comments.isEmpty && total > 0) {
+    // 仅在第一页总量大于 0 却解析不出任何评论时判定异常/风控；
+    // 尾页因已删/隐藏评论返回空数组属于正常分页边界，不能误报风控。
+    if (page == 1 && comments.isEmpty && total > 0) {
       throw CommentException('网易云返回空列表（total=$total，可能被风控）');
     }
     return CommentPageData(
@@ -96,7 +96,7 @@ class NeteaseCommentService implements MusicCommentService {
   /// 网易云楼层回复需要登录 + weapi 加密，这里不做，交由引用区展示。
   @override
   Future<List<CommentItem>> fetchReplies({
-    required Song song,
+    required CommentSubject subject,
     required CommentItem comment,
     required int page,
     required int pageSize,

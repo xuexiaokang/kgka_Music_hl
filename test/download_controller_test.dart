@@ -108,6 +108,13 @@ class _CompletingDownloadService extends DownloadService {
   final finalizing = Completer<void>();
   int transferCount = 0;
   int finalizeCount = 0;
+  int stampReads = 0;
+
+  @override
+  Future<String?> downloadStamp(String path) {
+    stampReads++;
+    return super.downloadStamp(path);
+  }
 
   @override
   Future<String> download({
@@ -534,6 +541,22 @@ void main() {
       expect(await user.readAsString(), '用户歌词');
       expect(await File('${dir.path}${Platform.pathSeparator}a.mp3').exists(), isFalse);
     });
+    test('点播和批量去重在 Windows 复核内容，其他平台复用未变文件状态', () async {
+      const quality = AudioQuality.standard;
+      await controller.download(a, quality);
+      final path = controller.entryFor(a)!.filePath!;
+      service.stampReads = 0;
+      expect(await controller.localPathFor(a, quality), path);
+      expect((await controller.enqueueBatch([a], quality)).skipped, 1);
+      final readsPerCheck = Platform.isWindows ? 2 : 1;
+      expect(service.stampReads, 2 * readsPerCheck);
+      await File(path).setLastModified(DateTime(2020));
+      expect(await controller.localPathFor(a, quality), path);
+      expect(service.stampReads, 2 * readsPerCheck + 2);
+      expect((await controller.enqueueBatch([a], quality)).skipped, 1);
+      expect(service.stampReads, 3 * readsPerCheck + 2);
+      expect(service.transferCount, 1);
+    });
     test('同长度同修改时间换歌后，播放与重扫均不能重绑，原件恢复后可用', () async {
       await controller.setCustomDownloadDir(dir.path);
       await controller.download(a, AudioQuality.standard);
@@ -606,6 +629,47 @@ void main() {
       expect(c.playCacheEntries, isEmpty);
       expect(dir.listSync(), isEmpty);
     });
+    test('无损索引指向 MP3 时可重新缓存真 FLAC，重启后离线命中', () async {
+      final previous = HttpOverrides.current;
+      addTearDown(() => HttpOverrides.global = previous);
+      HttpOverrides.global = null;
+      final store = _CacheService(dir);
+      addTearDown(store.dispose);
+      final old = await File(
+        'test/fixtures/lyrics.mp3',
+      ).copy('${dir.path}/old.mp3');
+      const quality = AudioQuality.lossless;
+      SharedPreferences.setMockInitialValues({
+        'ka_music_play_cache_index': jsonEncode([
+          {
+            'song': a.toCache(),
+            'quality': quality.apiValue,
+            'cacheKey': store.cacheKeyFor(a, quality),
+            'filePath': old.path,
+            'size': old.lengthSync(),
+          },
+        ]),
+      });
+      final bytes = await File('test/fixtures/lyrics.flac').readAsBytes();
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      server.listen((request) {
+        request.response.add(bytes);
+        request.response.close();
+      });
+      final c = DownloadController(store, _DownloadApi());
+      addTearDown(c.dispose);
+      await c.initialize();
+      expect(await c.localPathFor(a, quality), isNull);
+      await c.cacheForPlayback(a, quality, 'http://127.0.0.1:${server.port}/a');
+      final restored = DownloadController(store, _DownloadApi());
+      addTearDown(restored.dispose);
+      await restored.initialize();
+      final path = await restored.localPathFor(a, quality);
+      expect(path, isNotNull);
+      expect(await File(path!).readAsBytes(), bytes);
+    });
+
     test('无限制仍能缓存，冷启动首次查询可用', () async {
       final store = _CacheService(dir);
       addTearDown(store.dispose);

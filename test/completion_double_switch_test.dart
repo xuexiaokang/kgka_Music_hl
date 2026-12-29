@@ -145,6 +145,8 @@ class _Handler extends Fake implements MusicAudioHandler {
     void Function()? onPlay,
     void Function()? onSystemPlayStarted,
     Future<void>? Function()? prepareSystemPlay,
+    Future<void>? Function(Duration position)? onSeek,
+    Future<void> Function(int index)? onSkipToQueueItem,
   }) {}
   @override
   void detachTransportControls() {}
@@ -189,6 +191,8 @@ class _Handler extends Fake implements MusicAudioHandler {
 }
 
 class _Api extends Fake implements MusicApi {
+  @override
+  final userId = ValueNotifier<String?>(null);
   @override
   Future<PlayUrl> songUrl(
     Song song, {

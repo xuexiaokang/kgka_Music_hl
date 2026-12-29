@@ -144,7 +144,7 @@ class _AboutPageState extends State<AboutPage> {
   }
 }
 
-/// 应用 Logo，使用 lib/assets/logo.png。
+/// 应用 Logo，使用运行时轻量资源 lib/assets/logo_app.png（母版为 lib/assets/logo.png）。
 class _AppLogo extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
@@ -165,7 +165,7 @@ class _AppLogo extends StatelessWidget {
       child: ClipRRect(
         borderRadius: BorderRadius.circular(AppRadius.xxl),
         child: Image.asset(
-          'lib/assets/logo.png',
+          'lib/assets/logo_app.png',
           fit: BoxFit.cover,
           errorBuilder: (context, error, stackTrace) {
             return Container(

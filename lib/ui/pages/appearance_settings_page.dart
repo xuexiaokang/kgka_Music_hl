@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../adaptive_layout.dart';
@@ -248,19 +250,26 @@ class AppearanceSettingsPage extends StatelessWidget {
                     const SizedBox(height: 8),
                     SettingsCard(
                       children: [
-                        SettingsSwitchTile(
-                          icon: Icons.screen_rotation_rounded,
-                          title: '横屏模式',
-                          subtitle: '允许手机横屏时自动旋转（平板默认开启）',
-                          value: theme.landscapeEnabled,
-                          onChanged: (value) {
-                            theme.setLandscapeEnabled(
-                              value,
-                              AdaptiveLayout.isTablet(context),
-                            );
-                          },
-                        ),
-                        const SettingsDivider(),
+                        if (kIsWeb ||
+                            (defaultTargetPlatform != TargetPlatform.macOS &&
+                                defaultTargetPlatform !=
+                                    TargetPlatform.windows &&
+                                defaultTargetPlatform !=
+                                    TargetPlatform.linux)) ...[
+                          SettingsSwitchTile(
+                            icon: Icons.screen_rotation_rounded,
+                            title: '横屏模式',
+                            subtitle: '允许手机横屏时自动旋转（平板默认开启）',
+                            value: theme.landscapeEnabled,
+                            onChanged: (value) {
+                              theme.setLandscapeEnabled(
+                                value,
+                                AdaptiveLayout.isTablet(context),
+                              );
+                            },
+                          ),
+                          const SettingsDivider(),
+                        ],
                         SettingsSwitchTile(
                           icon: Icons.directions_car_rounded,
                           title: '车机模式',
@@ -277,6 +286,14 @@ class AppearanceSettingsPage extends StatelessWidget {
                             onTap: () => _selectCarModeScale(context),
                           ),
                         ],
+                        const SettingsDivider(),
+                        SettingsSwitchTile(
+                          icon: Icons.fullscreen_rounded,
+                          title: '启动即进全屏播放',
+                          subtitle: '打开 App 后自动进入全屏播放界面（车机模式下即直接进车机全屏）',
+                          value: theme.autoFullscreenOnStart,
+                          onChanged: theme.setAutoFullscreenOnStart,
+                        ),
                       ],
                     ),
                     const SizedBox(height: 24),
@@ -290,6 +307,28 @@ class AppearanceSettingsPage extends StatelessWidget {
                           subtitle: '全屏流体极光与悬浮磨砂质感（若掉帧建议关闭）',
                           value: theme.liquidGlassEnabled,
                           onChanged: _setVisualEffects,
+                        ),
+                        const SettingsDivider(),
+                        SettingsSwitchTile(
+                          icon: Icons.gradient_rounded,
+                          title: '切歌封面过渡动画',
+                          subtitle: '切歌时封面与背景淡入淡出，可独立开启',
+                          value: theme.coverCrossfadeEnabled,
+                          onChanged: (value) =>
+                              theme.setCoverCrossfadeEnabled(value),
+                        ),
+                        const SettingsDivider(),
+                        SettingsSliderTile(
+                          icon: Icons.blur_on_rounded,
+                          title: '播放器背景模糊',
+                          subtitle: '独立调节播放页背景，0 表示关闭模糊',
+                          value: theme.playerBackgroundBlur,
+                          min: 0,
+                          max: ThemeController.maxPlayerBackgroundBlur,
+                          step: ThemeController.playerBackgroundBlurStep,
+                          unit: 'px',
+                          onChanged: (value) =>
+                              theme.setPlayerBackgroundBlur(value),
                         ),
                       ],
                     ),

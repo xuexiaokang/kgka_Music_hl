@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -35,6 +36,10 @@ class CarPlayerService {
   /// 原生「更多」面板请求打开 Flutter 页面（详细信息/评论/添加到歌单/歌词设置）。
   /// 由 player_page 注册：负责临时收起原生页、push 页面、返回后重新拉起全屏。
   Future<void> Function(String page, String songHash)? _onOpenPage;
+
+  /// 原生车机全屏只在 Android 真机/车机上可用；其它平台（桌面、Widget 测试）
+  /// 不具备 CarPlayerActivity，应回退到 Flutter 车机横屏布局。
+  static bool get isSupported => !kIsWeb && Platform.isAndroid;
 
   bool get isActive => _active;
 

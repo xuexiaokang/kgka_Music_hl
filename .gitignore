@@ -72,5 +72,8 @@ pkkuwo/
 # 根目录历史 APK（已停止跟踪，仅本地保留，勿再入库）
 /*.apk
 
+# 单次设备验收附件
+/docs/testing/evidence/
+
 # WorkBuddy AI 工作区数据
 .workbuddy-ai/

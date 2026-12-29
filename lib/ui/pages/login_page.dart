@@ -34,10 +34,14 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
 
   var _tabIndex = 0;
   QrCodeInfo? _qrCode;
+  String? _qrSessionId;
   String _qrStatusText = '';
   bool _qrLoading = false;
   bool _qrExpired = false;
+  bool _submitting = false;
   Timer? _qrPollTimer;
+  int _loginGeneration = 0;
+  bool _qrPollInFlight = false;
 
   @override
   void initState() {
@@ -62,12 +66,24 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _codeTimer?.cancel();
-    _qrPollTimer?.cancel();
+    _resetLoginAttempt();
     _mobileController.dispose();
     _codeController.dispose();
     _mobileFocus.dispose();
     _codeFocus.dispose();
     super.dispose();
+  }
+
+  // 换页签、刷新二维码或离开页面时，手机号和扫码都只接受当前这次提交。
+  void _resetLoginAttempt() {
+    _loginGeneration++;
+    _qrPollInFlight = false;
+    _qrPollTimer?.cancel();
+    _qrPollTimer = null;
+    if (_submitting) {
+      _submitting = false;
+      widget.auth.cancelPendingLogin();
+    }
   }
 
   Future<void> _showErrorDialog(String message) async {
@@ -155,6 +171,7 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
       return;
     }
 
+    _resetLoginAttempt();
     setState(() => _localError = null);
     try {
       await widget.auth.sendCode(mobile);
@@ -206,10 +223,13 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
       return;
     }
 
+    _resetLoginAttempt();
+    final generation = _loginGeneration;
+    _submitting = true;
     setState(() => _localError = null);
     try {
       final result = await widget.auth.login(mobile, code);
-      if (!mounted) return;
+      if (!mounted || generation != _loginGeneration) return;
 
       if (widget.auth.errorMessage != null &&
           widget.auth.errorMessage!.isNotEmpty) {
@@ -226,8 +246,10 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
         );
       }
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || generation != _loginGeneration) return;
       _showErrorDialog(e.toString());
+    } finally {
+      if (generation == _loginGeneration) _submitting = false;
     }
   }
 
@@ -241,6 +263,7 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
       return;
     }
 
+    final generation = _loginGeneration;
     final selected = await showModalBottomSheet<MobileLoginAccount>(
       context: context,
       showDragHandle: true,
@@ -248,18 +271,18 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
       builder: (context) =>
           _AccountSelectionSheet(accounts: accounts, message: message),
     );
-    if (!mounted || selected == null) {
+    if (!mounted || generation != _loginGeneration || selected == null) {
       return;
     }
     try {
       await widget.auth.login(mobile, code, userId: selected.userId);
-      if (!mounted) return;
+      if (!mounted || generation != _loginGeneration) return;
       if (widget.auth.errorMessage != null &&
           widget.auth.errorMessage!.isNotEmpty) {
         _showErrorDialog(widget.auth.errorMessage!);
       }
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || generation != _loginGeneration) return;
       _showErrorDialog(e.toString());
     }
   }
@@ -268,96 +291,127 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
     final controller = TextEditingController(
       text: AppConfig.customBaseUrl ?? '',
     );
+    String? errorText;
 
     final result = await showDialog<String>(
       context: context,
       builder: (dialogContext) {
-        return AlertDialog(
-          title: const Text('API 服务器地址'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '仅用于酷狗主站，留空使用默认地址。网易云使用独立代理。',
-                style: Theme.of(dialogContext).textTheme.bodySmall?.copyWith(
-                  color: Theme.of(dialogContext).colorScheme.onSurfaceVariant,
+        return StatefulBuilder(
+          builder: (dialogContext, setDialogState) => AlertDialog(
+            title: const Text('API 服务器地址'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '仅用于酷狗主站，留空使用默认地址，保存后立即生效。网易云使用独立代理。',
+                  style: Theme.of(dialogContext).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(dialogContext).colorScheme.onSurfaceVariant,
+                  ),
                 ),
+                const SizedBox(height: 8),
+                Text(
+                  '默认：${AppConfig.defaultApiBaseUrl}',
+                  style: Theme.of(dialogContext).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(dialogContext).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: controller,
+                  autofocus: true,
+                  keyboardType: TextInputType.url,
+                  onChanged: (_) {
+                    if (errorText != null) {
+                      setDialogState(() => errorText = null);
+                    }
+                  },
+                  decoration: InputDecoration(
+                    hintText: 'https://example.com/api',
+                    labelText: 'Base URL',
+                    errorText: errorText,
+                  ),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('取消'),
               ),
-              const SizedBox(height: 8),
-              Text(
-                '默认：${AppConfig.defaultApiBaseUrl}',
-                style: Theme.of(dialogContext).textTheme.bodySmall?.copyWith(
-                  color: Theme.of(dialogContext).colorScheme.onSurfaceVariant,
+              if (AppConfig.hasCustomBaseUrl)
+                TextButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(''),
+                  child: Text(
+                    '恢复默认',
+                    style: TextStyle(
+                      color: Theme.of(dialogContext).colorScheme.error,
+                    ),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: controller,
-                autofocus: true,
-                keyboardType: TextInputType.url,
-                decoration: const InputDecoration(
-                  hintText: 'https://example.com/api',
-                  labelText: 'Base URL',
-                ),
+              FilledButton(
+                onPressed: () {
+                  final validationError = AppConfig.validateCustomBaseUrl(
+                    controller.text,
+                  );
+                  if (validationError != null) {
+                    setDialogState(() => errorText = validationError);
+                    return;
+                  }
+                  Navigator.of(dialogContext).pop(controller.text);
+                },
+                child: const Text('保存'),
               ),
             ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('取消'),
-            ),
-            if (AppConfig.hasCustomBaseUrl)
-              TextButton(
-                onPressed: () => Navigator.of(dialogContext).pop(''),
-                child: Text(
-                  '恢复默认',
-                  style: TextStyle(
-                    color: Theme.of(dialogContext).colorScheme.error,
-                  ),
-                ),
-              ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(controller.text),
-              child: const Text('保存'),
-            ),
-          ],
         );
       },
     );
+    controller.dispose();
 
     if (result == null || !context.mounted) return;
 
-    await AppConfig.saveCustomBaseUrl(result);
+    try {
+      await AppConfig.saveCustomBaseUrl(result);
+    } on FormatException catch (error) {
+      if (context.mounted) Toast.error(error.message);
+      return;
+    }
     if (!context.mounted) return;
 
     Toast.success(
       AppConfig.hasCustomBaseUrl
-          ? '已切换到 ${AppConfig.customBaseUrl}，重启后生效'
-          : '已恢复默认 API 地址，重启后生效',
+          ? '已切换到 ${AppConfig.customBaseUrl}，已立即生效'
+          : '已恢复默认 API 地址，已立即生效',
     );
   }
 
   Future<void> _loadQrCode() async {
-    _qrPollTimer?.cancel();
+    _resetLoginAttempt();
+    final generation = _loginGeneration;
     setState(() {
       _qrCode = null;
+      _qrSessionId = null;
       _qrStatusText = '获取二维码中...';
       _qrLoading = true;
       _qrExpired = false;
     });
     try {
       final qr = await widget.api.getQrCode();
-      if (!mounted) return;
+      if (!mounted || generation != _loginGeneration || _tabIndex != 1) {
+        return;
+      }
       setState(() {
         _qrCode = qr;
+        _qrSessionId = qr.sessionId;
         _qrLoading = false;
         _qrStatusText = '请使用酷狗音乐App扫码';
       });
-      _startQrPolling(qr.key);
+      _scheduleNextQrPoll(qr.key, generation);
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || generation != _loginGeneration || _tabIndex != 1) {
+        return;
+      }
       setState(() {
         _qrLoading = false;
         _qrStatusText = '获取二维码失败，点击重试';
@@ -367,50 +421,108 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
     }
   }
 
-  void _startQrPolling(String key) {
+  void _scheduleNextQrPoll(String key, int generation) {
     _qrPollTimer?.cancel();
-    _qrPollTimer = Timer.periodic(const Duration(seconds: 2), (_) async {
-      try {
-        final result = await widget.api.checkQrStatus(key);
-        if (!mounted) return;
-        if (result.isSuccess) {
-          _qrPollTimer?.cancel();
-          final session = LoginSession(
-            userId: result.userId ?? '',
-            token: result.token ?? '',
-            nickname: result.nickname,
-            avatarUrl: result.avatar,
-          );
-          try {
-            await widget.auth.loginWithSession(session);
-            if (!mounted) return;
-            if (widget.auth.errorMessage != null &&
-                widget.auth.errorMessage!.isNotEmpty) {
-              _showErrorDialog(widget.auth.errorMessage!);
-            }
-          } catch (e) {
-            if (!mounted) return;
-            _showErrorDialog('扫码登录处理失败：$e');
-          }
-          return;
-        }
-        if (result.isExpired) {
-          _qrPollTimer?.cancel();
-          setState(() {
-            _qrStatusText = '二维码已过期，点击刷新';
-            _qrExpired = true;
-          });
-          return;
-        }
-        setState(() {
-          _qrStatusText = result.isWaitingForConfirm
-              ? '扫码成功，请在手机上确认'
-              : '请使用酷狗音乐App扫码';
-        });
-      } catch (_) {
-        if (!mounted) return;
-      }
+    if (!mounted || generation != _loginGeneration || _tabIndex != 1) {
+      return;
+    }
+    _qrPollTimer = Timer(const Duration(seconds: 2), () {
+      unawaited(_pollQrStatus(key, generation));
     });
+  }
+
+  Future<void> _pollQrStatus(String key, int generation) async {
+    if (!mounted ||
+        generation != _loginGeneration ||
+        _tabIndex != 1 ||
+        _qrPollInFlight) {
+      return;
+    }
+    _qrPollInFlight = true;
+    try {
+      final result = await widget.api.checkQrStatus(
+        key,
+        sessionId: _qrSessionId,
+      );
+      if (!mounted || generation != _loginGeneration || _tabIndex != 1) {
+        return;
+      }
+      if (result.sessionId != null && result.sessionId!.isNotEmpty) {
+        _qrSessionId = result.sessionId;
+      }
+      if (result.isSuccess) {
+        final candidateSessionId = _qrSessionId;
+        _resetLoginAttempt();
+        final submitting = _loginGeneration;
+        _submitting = true;
+        setState(() {
+          _qrLoading = true;
+          _qrExpired = false;
+          _qrStatusText = '正在验证登录信息...';
+        });
+        final session = LoginSession(
+          userId: result.userId ?? '',
+          token: result.token ?? '',
+          sessionId: candidateSessionId,
+          nickname: result.nickname,
+          avatarUrl: result.avatar,
+        );
+        try {
+          await widget.auth.loginWithSession(
+            session,
+            isCancelled: () => !mounted || submitting != _loginGeneration,
+          );
+          if (!mounted || submitting != _loginGeneration) return;
+          _submitting = false;
+          if (widget.auth.errorMessage != null &&
+              widget.auth.errorMessage!.isNotEmpty) {
+            setState(() {
+              _qrLoading = false;
+              _qrExpired = true;
+              _qrStatusText = '登录失败，请刷新二维码后重试';
+            });
+            _showErrorDialog(widget.auth.errorMessage!);
+          } else if (!widget.auth.isLoggedIn) {
+            setState(() {
+              _qrLoading = false;
+            });
+          }
+        } catch (e) {
+          if (!mounted || submitting != _loginGeneration) return;
+          _submitting = false;
+          setState(() {
+            _qrLoading = false;
+            _qrExpired = true;
+            _qrStatusText = '登录失败，请刷新二维码后重试';
+          });
+          _showErrorDialog('扫码登录处理失败：$e');
+        }
+        return;
+      }
+      if (result.isExpired) {
+        _resetLoginAttempt();
+        setState(() {
+          _qrStatusText = '二维码已过期，点击刷新';
+          _qrExpired = true;
+        });
+        return;
+      }
+      setState(() {
+        _qrStatusText = result.isWaitingForConfirm
+            ? '扫码成功，请在手机上确认'
+            : '请使用酷狗音乐App扫码';
+      });
+      _scheduleNextQrPoll(key, generation);
+    } catch (_) {
+      if (!mounted || generation != _loginGeneration || _tabIndex != 1) {
+        return;
+      }
+      _scheduleNextQrPoll(key, generation);
+    } finally {
+      if (generation == _loginGeneration) {
+        _qrPollInFlight = false;
+      }
+    }
   }
 
   @override
@@ -451,8 +563,13 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
                               _LoginTabBar(
                                 selectedIndex: _tabIndex,
                                 onChanged: (i) {
+                                  if (_tabIndex == i) return;
                                   setState(() => _tabIndex = i);
-                                  if (i == 1) _loadQrCode();
+                                  if (i == 1) {
+                                    _loadQrCode();
+                                  } else {
+                                    _resetLoginAttempt();
+                                  }
                                 },
                               ),
                               const SizedBox(height: 20),
