@@ -1780,3 +1780,19 @@ flutter analyze --no-fatal-infos --no-fatal-warnings
 - 验证：`flutter analyze` 0 error（11 条既有 info/warning）；测试 1008 通过 / 11 skip；Windows 下 `flutter_tester` 运行约 4 个用例后稳定崩溃（上游原版 worktree 同样表现），将崩溃文件拆批 + 单用例复跑全部通过：`download_page_test` / `player_queue_locate_test` / `artist_albums_page_test` / `search_types_test` / `playlist_playback_order_test` / `pinyin_sort_test` / `font_theme_test` 7 个文件单独全过，`player_interaction_test` 全部用例（53 个分批 3 个一组 + 11 个单跑）均通过。
 - 产物：`scripts\build-android.bat` exit 0（Gradle 约 136s）；APK **55,661,991 B（53.1MB）**，md5 `0e58aee9cd30ccd9680d55dda7cf65c2`，sha256 `7921ded6f7286e996c68585961fc3a35d5fe9ebab58a9ee423e33ca12236f7e2`，versionName `2026.12.01` / versionCode `20291`，正式证书 `76a87e47…c750`。
 - 状态：合并提交 `61fac7b`、图标修复 `20d6648` 已推送 `origin/master`；文档补充（`update.md` / `HANDOVER.md`）随后提交，**未发版**；下次发版须升到 `2026.12.02+20292`。
+
+**2026-12-30 续八十九：移除 decide 热路径 + GPU 卸载/减负优化（未发版）**
+
+- 触发：用户要求「移除 decide 模块的热路径调用，仅保留并打印实际可运行的功能片段」并「评估计算负载，尽可能把运算从 CPU 卸载到 GPU，显著降低 CPU 负载」。
+- 改动：
+  1. `lib/services/playback_guard.dart`：`decide()` 改为纯判定，去掉内部无条件 `debugPrint`（原每秒 4~5 条 `[gate] decide(...) -> allow` 的根源）。
+  2. `lib/controllers/player_controller.dart`：`_maybeCompleteFromPosition` 重排短路顺序——先做廉价判断（seeking/scrubbing/duration/completed），仅进入曲尾 750ms 收口窗口且 `_completionFallbackTimer` 未激活时才评估 `_canHandleCompletion`（含 decide），决策日志移到实际执行分支：起播被拦、曲尾兜底挂起（含 delay）、曲终顺播 / 单曲循环 / 睡眠定时、外部唤起被忽略。`_allowExternal` 改为显式判定并记录被拦动作。
+  3. `lib/services/music_audio_handler.dart`：被拦日志补充「不执行起播」动作说明。
+  4. `android/.../CarCassetteView.kt`：删除每帧 6 次 `RadialGradient(...).createShader(...)`（投影×2、卷缘内阴影×2、外坡×2），改为伴生对象懒加载的 3 张 256×256 渐变精灵位图，`drawBitmap` 缩放采样（GPU 纹理取样），移除 `pShadow/pEdgeInner/pEdgeOuter` 三个 Paint。
+  5. `android/.../CarLyricView.kt`：`highlightX` 的整行+逐字 `activePaint.measureText` 改为 `widthCacheDirty` 触发的惰性预度量缓存（`activeLineWidths` / `activeWordWidths`），`setStyles` / `setLyrics` 置脏。
+  6. `lib/ui/pages/rhythm_game/rhythm_game_page.dart`：`_RhythmGamePainter` 增加静态 `_normalBarColors`（24 项）、`_feverHueTable`（360 项）、`_holdBeamShader`（单位矩形），消除每帧 24 次 Color.lerp/HSVColor 构造与 Hold 光束每帧 LinearGradient.createShader。
+  7. `lib/ui/pages/rhythm_game/rhythm_beat_engine.dart`：`generateAudioSpectrum` 返回 `_LazyAudioSpectrum extends ListBase<Float32List>`（按帧惰性计算 + 鼓点帧二分索引），替代进入页面时主线程预算整曲 12000 帧×24 频段；已用临时测试逐帧对比旧算法完全等价（6000 帧误差 0）；临时测试文件已删。
+- 验证：`flutter analyze` 11 条既有 info/warning、0 error；回归测试 `playback_guard_test`(31) / `rhythm_hold_test`(3) / `audio_interruption_test`(77) / `next_track_prebuffer_test`(26) / `completion_double_switch_test`(3) / `playback_session_test`(5) 全绿。
+- 产物：`scripts\build-android.bat` exit 0（Gradle 约 145s）；APK 55,661,979 B（53.1MB），md5 `1fb57ae1597490c86bafe695d128a5d6`，versionName `2026.12.01` / versionCode `20291`，正式证书 `76a87e47…c750`。
+- 模拟器验证（MuMu 实例 0）：安装覆盖后冷启动自动续播《过火》正常；`logcat` 中 `decide(` 计数 0（修复前约 4~5 条/秒；12s 启动 + 40s 车机全屏播放均为 0），`[gate]` 仅剩功能性日志；车机全屏（`CarPlayerActivity`）磁带/封面/卷盘/齿轮/歌词高亮显示正常，无 FATAL/E/flutter；截图 `p1.png` / `p2.png`。
+- 状态：待提交推送 `origin/master`，**未发版**（发版须升 `2026.12.02+20292`）。

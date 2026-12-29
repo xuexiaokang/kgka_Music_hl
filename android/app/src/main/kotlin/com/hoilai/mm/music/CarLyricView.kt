@@ -96,6 +96,12 @@ class CarLyricView @JvmOverloads constructor(
     private var lineHeight: IntArray = IntArray(0)
     private var contentHeight = 0
     private var lastScrolledActive = -2
+    // 当前行字号（activePaint）下的整行/逐字宽度缓存：
+    // highlightX 每帧调用，原实现每帧 measureText（整行 + 每个逐字），
+    // 改为样式/歌词变更时预度量一次，热路径只做数组索引与浮点插值。
+    private var activeLineWidths: FloatArray = FloatArray(0)
+    private var activeWordWidths: Array<FloatArray> = emptyArray()
+    private var widthCacheDirty = true
 
     private var offsetY = 0f
     private var anchorFraction = 0.32f
@@ -177,6 +183,7 @@ class CarLyricView @JvmOverloads constructor(
         (map["transColor"] as? Number)?.let { transColor = it.toInt() }
         (map["showTranslation"] as? Boolean)?.let { showTranslation = it }
         applyPaints()
+        widthCacheDirty = true
         invalidateLayout()
         invalidate()
     }
@@ -213,6 +220,7 @@ class CarLyricView @JvmOverloads constructor(
         activeIndex = -1
         lastScrolledActive = -2
         lastHighlightPx = Int.MIN_VALUE
+        widthCacheDirty = true
         invalidateLayout()
         invalidate()
     }
@@ -417,10 +425,29 @@ class CarLyricView @JvmOverloads constructor(
         return top - paint.fontMetrics.ascent
     }
 
+    /** 惰性预度量整行与逐字宽度（activePaint 字号），供逐帧高亮计算 O(1) 查表。 */
+    private fun ensureWidthCaches() {
+        if (!widthCacheDirty) return
+        widthCacheDirty = false
+        val n = texts.size
+        activeLineWidths = FloatArray(n)
+        activeWordWidths = Array(n) { FloatArray(0) }
+        for (i in 0 until n) {
+            val line = texts[i]
+            activeLineWidths[i] = if (line.isEmpty()) 0f else activePaint.measureText(line)
+            val ws = wordsText[i]
+            if (ws.isNotEmpty()) {
+                activeWordWidths[i] = FloatArray(ws.size) { j -> activePaint.measureText(ws[j]) }
+            }
+        }
+    }
+
     /** 已唱到的像素宽度（相对文本起点），逐字优先，无逐字则整行线性填充。按当前行字号测量。 */
     private fun highlightX(line: String, idx: Int): Float {
+        ensureWidthCaches()
         val ws = wordsText.getOrNull(idx)
-        val totalWidth = activePaint.measureText(line)
+        val totalWidth = activeLineWidths.getOrNull(idx)
+            ?: if (line.isEmpty()) 0f else activePaint.measureText(line)
         if (ws == null || ws.isEmpty()) {
             val s = startsMs[idx]
             val e = endsMs[idx]
@@ -430,10 +457,10 @@ class CarLyricView @JvmOverloads constructor(
         }
         val wStart = wordsStart[idx]
         val wEnd = wordsEnd[idx]
+        val wWidths = activeWordWidths.getOrNull(idx)
         var x = 0f
         for (j in ws.indices) {
-            val w = ws[j]
-            val wWidth = activePaint.measureText(w)
+            val wWidth = wWidths?.getOrNull(j) ?: activePaint.measureText(ws[j])
             val s = wStart[j]
             val e = wEnd[j].let { if (it <= s) s + 1 else it }
             if (currentMs >= e) {

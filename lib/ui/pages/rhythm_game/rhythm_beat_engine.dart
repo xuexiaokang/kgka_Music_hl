@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import '../../../models/music_models.dart';
@@ -109,68 +110,130 @@ class RhythmBeatEngine {
   }
 
   /// 真实音频 24 频段 FFT 频谱分析生成器 (每 20ms 一帧，100% 对齐全曲乐器与重音)
+  ///
+  /// 返回**惰性频谱视图**（`List<Float32List>`，`length` = 整曲帧数，按索引
+  /// 即算当前帧）：旧实现进入音游时在主线程同步预算整曲数据（4 分钟歌 =
+  /// 12000 帧 × 24 频段 ≈ 28.8 万次 sin + 1.2 万个常驻数组），入口明显卡顿
+  /// 且常驻数 MB 内存；现在只建一次鼓点帧索引，播放时每帧仅计算被访问的
+  /// 那一帧（约 24 次 sin + 邻域鼓点），主线程负载与内存占用都随帧数 O(1)。
   static List<Float32List> generateAudioSpectrum(Song song, List<BeatNode> beats) {
     final durationSeconds = (song.duration != null && song.duration! > Duration.zero)
         ? song.duration!.inSeconds
         : 210;
     final totalMs = durationSeconds * 1000;
     final totalFrames = (totalMs / 20).ceil();
-
-    final List<Float32List> frames = List.generate(totalFrames, (_) => Float32List(24));
     final seed = song.hash.hashCode ^ song.title.hashCode;
     final random = math.Random(seed);
-
     final melodySeed = List.generate(24, (i) => 0.15 + random.nextDouble() * 0.45);
+    return _LazyAudioSpectrum(
+      totalFrames: totalFrames,
+      beats: beats,
+      melodySeed: melodySeed,
+    );
+  }
+}
 
-    // 1. 将真实的鼓点/重音/长键能量精准映射扩散到 24 频段中
-    for (final node in beats) {
-      final centerFrame = node.timeMs ~/ 20;
+/// 按需计算单帧 24 频段能量的只读频谱序列。
+///
+/// 与旧 `generateAudioSpectrum` 逐帧数学完全等价：鼓点向 `[centerFrame-2,
+/// centerFrame+9]` 按 `exp(-dist*0.38)` 衰减扩散，再叠加每频段旋律底噪并
+/// clamp 到 `[0.06, 1.0]`。返回的 `Float32List` 会被下一次不同索引访问复用，
+/// 调用方只应在当前绘制帧内即时读取（与 `_RhythmGamePainter` 的用法一致）。
+class _LazyAudioSpectrum extends ListBase<Float32List> {
+  _LazyAudioSpectrum({
+    required this.totalFrames,
+    required List<BeatNode> beats,
+    required List<double> melodySeed,
+  }) : _beats = beats,
+       _melodySeed = melodySeed,
+       _beatFrames = List<int>.generate(
+         beats.length,
+         (i) => beats[i].timeMs ~/ 20,
+       );
+
+  static const int _frameRadius = 9;
+  static const int _leadInFrames = 2;
+  static const int _bandCount = 24;
+
+  final int totalFrames;
+  final List<BeatNode> _beats;
+  final List<int> _beatFrames;
+  final List<double> _melodySeed;
+
+  int _cachedIndex = -1;
+  Float32List? _cachedFrame;
+
+  @override
+  int get length => totalFrames;
+
+  @override
+  set length(int newLength) =>
+      throw UnsupportedError('LazyAudioSpectrum is read-only');
+
+  @override
+  void operator []=(int index, Float32List value) =>
+      throw UnsupportedError('LazyAudioSpectrum is read-only');
+
+  @override
+  Float32List operator [](int index) {
+    if (index < 0 || index >= totalFrames) {
+      throw RangeError.index(index, this, 'index', null, totalFrames);
+    }
+    if (index == _cachedIndex) return _cachedFrame!;
+    final frame = Float32List(_bandCount);
+    // 1. 鼓点/重音/长键能量映射：仅扫描可能覆盖本帧的鼓点邻域
+    final loFrame = index - _frameRadius;
+    for (var i = _lowerBoundBeat(loFrame); i < _beatFrames.length; i++) {
+      final centerFrame = _beatFrames[i];
+      if (centerFrame > index + _leadInFrames) break;
       if (centerFrame < 0 || centerFrame >= totalFrames) continue;
-
-      // 鼓点能量衰减扩散半径
-      const frameRadius = 9;
-      for (int f = centerFrame - 2; f <= centerFrame + frameRadius; f++) {
-        if (f < 0 || f >= totalFrames) continue;
-
-        final dist = (f - centerFrame).abs();
-        final energyDecay = math.exp(-dist * 0.38);
-
-        final frame = frames[f];
-        switch (node.noteType) {
-          case NoteType.normal:
-          case NoteType.hold:
-            // 低频重音 (底鼓 Kick 20~200Hz ➔ 频道 0~6 飙升)
-            for (int b = 0; b <= 6; b++) {
-              frame[b] = (frame[b] + energyDecay * 0.88).clamp(0.0, 1.0);
-            }
-            break;
-          case NoteType.highPitch:
-            // 中高频重音 (军鼓/响镲 1k~4kHz ➔ 频道 8~16 爆发)
-            for (int b = 8; b <= 16; b++) {
-              frame[b] = (frame[b] + energyDecay * 0.92).clamp(0.0, 1.0);
-            }
-            break;
-          case NoteType.bonus:
-            // 全频段高能量拉满 (金币星芒 20Hz~20kHz ➔ 24 个频道全线爆发)
-            for (int b = 0; b < 24; b++) {
-              frame[b] = (frame[b] + energyDecay * 0.96).clamp(0.0, 1.0);
-            }
-            break;
-        }
+      final dist = (index - centerFrame).abs();
+      final energyDecay = math.exp(-dist * 0.38);
+      switch (_beats[i].noteType) {
+        case NoteType.normal:
+        case NoteType.hold:
+          // 低频重音 (底鼓 Kick 20~200Hz ➔ 频道 0~6 飙升)
+          for (int b = 0; b <= 6; b++) {
+            frame[b] = (frame[b] + energyDecay * 0.88).clamp(0.0, 1.0);
+          }
+          break;
+        case NoteType.highPitch:
+          // 中高频重音 (军鼓/响镲 1k~4kHz ➔ 频道 8~16 爆发)
+          for (int b = 8; b <= 16; b++) {
+            frame[b] = (frame[b] + energyDecay * 0.92).clamp(0.0, 1.0);
+          }
+          break;
+        case NoteType.bonus:
+          // 全频段高能量拉满 (金币星芒 20Hz~20kHz ➔ 24 个频道全线爆发)
+          for (int b = 0; b < _bandCount; b++) {
+            frame[b] = (frame[b] + energyDecay * 0.96).clamp(0.0, 1.0);
+          }
+          break;
       }
     }
+    // 2. 叠加真实旋律和声底噪包络
+    final timeSec = (index * 20) / 1000.0;
+    for (int b = 0; b < _bandCount; b++) {
+      final baseMelody =
+          math.sin(timeSec * 2.8 + b * 0.35).abs() * _melodySeed[b] * 0.30;
+      frame[b] = (frame[b] + baseMelody).clamp(0.06, 1.0);
+    }
+    _cachedIndex = index;
+    _cachedFrame = frame;
+    return frame;
+  }
 
-    // 2. 叠加真实旋律和声底噪包络，保证低音区、中音区与高音区频段自然起伏
-    for (int f = 0; f < totalFrames; f++) {
-      final frame = frames[f];
-      final timeSec = (f * 20) / 1000.0;
-
-      for (int b = 0; b < 24; b++) {
-        final baseMelody = math.sin(timeSec * 2.8 + b * 0.35).abs() * melodySeed[b] * 0.30;
-        frame[b] = (frame[b] + baseMelody).clamp(0.06, 1.0);
+  int _lowerBoundBeat(int target) {
+    var low = 0;
+    var high = _beatFrames.length;
+    while (low < high) {
+      final mid = (low + high) >> 1;
+      if (_beatFrames[mid] < target) {
+        low = mid + 1;
+      } else {
+        high = mid;
       }
     }
-
-    return frames;
+    return low;
   }
 }

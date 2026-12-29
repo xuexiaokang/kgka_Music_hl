@@ -726,7 +726,7 @@ class MusicAudioHandler extends BaseAudioHandler
       final decision = gate(origin);
       if (decision != PlayDecision.allow) {
         debugPrint(
-          '[KA Music][gate] handler.play(${origin.name}) -> ${decision.name}',
+          '[KA Music][gate] handler.play(${origin.name}) -> ${decision.name}；不执行起播',
         );
         return;
       }

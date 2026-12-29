@@ -1856,7 +1856,7 @@ class PlayerController extends ChangeNotifier {
     final decision = _guard.decide(origin, _currentRouteSnapshot());
     if (decision != PlayDecision.allow) {
       debugPrint(
-        '[KA Music][gate] ${origin.name} -> ${decision.name} '
+        '[KA Music][gate] ${origin.name} -> ${decision.name}；不执行起播 '
         'route=${_currentRouteSnapshot().short} guard=$_guard',
       );
       return;
@@ -3810,8 +3810,16 @@ class PlayerController extends ChangeNotifier {
   Future<bool> _allowExternal(PlayOrigin origin) async {
     final intent = _playbackIntentSerial;
     await _audioSessionReady;
-    return intent == _playbackIntentSerial &&
-        _guard.decide(origin, _currentRouteSnapshot()) == PlayDecision.allow;
+    if (intent != _playbackIntentSerial) return false;
+    final decision = _guard.decide(origin, _currentRouteSnapshot());
+    if (decision != PlayDecision.allow) {
+      debugPrint(
+        '[KA Music][gate] ${origin.name} -> ${decision.name}；忽略外部起播请求 '
+        'route=${_currentRouteSnapshot().short}',
+      );
+      return false;
+    }
+    return true;
   }
 
   Future<void> _navigate(PlayOrigin origin, {bool back = false}) async {
@@ -3883,6 +3891,10 @@ class PlayerController extends ChangeNotifier {
       return;
     }
     _completionConsumed = true;
+    debugPrint(
+      '[KA Music][gate] trackTransition -> allow '
+      '(route=${_currentRouteSnapshot().short}); 执行曲终顺播',
+    );
     final requestSerial = _playRequestSerial;
     final completedSong = currentSong;
     _handlingCompletionRequest = requestSerial;
@@ -3892,6 +3904,7 @@ class PlayerController extends ChangeNotifier {
 
     try {
       if (_sleepFinishCurrentSong) {
+        debugPrint('[KA Music][playback] completion -> 睡眠定时结束，停在当前曲');
         _executeSleepTimer();
         return;
       }
@@ -3920,6 +3933,7 @@ class PlayerController extends ChangeNotifier {
           return;
         }
         _completedPlayRequest = null;
+        debugPrint('[KA Music][playback] completion -> 单曲循环重播');
         await _startPlayback(
           expectedIntent: intentSerial,
           origin: PlayOrigin.trackTransition,
@@ -3933,6 +3947,7 @@ class PlayerController extends ChangeNotifier {
         return;
       }
 
+      debugPrint('[KA Music][playback] completion -> 自动切到下一首');
       await _navigate(PlayOrigin.trackTransition);
     } catch (error) {
       if (requestSerial == _playRequestSerial &&
@@ -3950,10 +3965,7 @@ class PlayerController extends ChangeNotifier {
   }
 
   void _maybeCompleteFromPosition(Duration value) {
-    if (_isSeeking ||
-        _isScrubbing ||
-        !_canHandleCompletion ||
-        duration <= Duration.zero) {
+    if (_isSeeking || _isScrubbing || duration <= Duration.zero) {
       return;
     }
     if (audioPlayer.processingState == ProcessingState.completed) {
@@ -3961,30 +3973,47 @@ class PlayerController extends ChangeNotifier {
     }
 
     final remaining = duration - value;
-    if (remaining.inMilliseconds <= 750 &&
-        (_completionFallbackTimer?.isActive != true)) {
-      final delay =
-          (remaining > Duration.zero ? remaining : Duration.zero) +
-          const Duration(milliseconds: 180);
-      final requestSerial = _playRequestSerial;
-      final intentSerial = _playbackIntentSerial;
-      final seekSerial = _seekSerial;
-      _completionFallbackTimer = Timer(delay, () {
-        if (_isSeeking ||
-            _isScrubbing ||
-            requestSerial != _playRequestSerial ||
-            intentSerial != _playbackIntentSerial ||
-            seekSerial != _seekSerial ||
-            audioPlayer.processingState != ProcessingState.ready) {
-          return;
-        }
-        final currentPosition = audioPlayer.position;
-        if (duration > Duration.zero &&
-            duration - currentPosition <= const Duration(milliseconds: 220)) {
-          unawaited(_handleCompleted());
-        }
-      });
+    if (remaining.inMilliseconds > 750) {
+      return;
     }
+    // 进入曲尾 750ms 收口窗口后才评估闸门，且兜底定时器已在计时期间
+    // 不再重复评估：原实现把 `_canHandleCompletion`（内部调用
+    // `PlaybackGuard.decide`）放在首行短路条件里，位置流每个 tick
+    // （~200ms）都会触发一次 decide 与日志输出，是 decide 的热路径来源。
+    // 真实功能不变：计时器回调仍会走到 `_handleCompleted` 完成终局判定。
+    if (_completionFallbackTimer?.isActive == true) {
+      return;
+    }
+    if (!_canHandleCompletion) {
+      return;
+    }
+
+    final delay =
+        (remaining > Duration.zero ? remaining : Duration.zero) +
+        const Duration(milliseconds: 180);
+    debugPrint(
+      '[KA Music][gate] trackTransition -> allow '
+      '(route=${_currentRouteSnapshot().short}); '
+      '曲尾兜底定时器已挂起 delay=${delay.inMilliseconds}ms',
+    );
+    final requestSerial = _playRequestSerial;
+    final intentSerial = _playbackIntentSerial;
+    final seekSerial = _seekSerial;
+    _completionFallbackTimer = Timer(delay, () {
+      if (_isSeeking ||
+          _isScrubbing ||
+          requestSerial != _playRequestSerial ||
+          intentSerial != _playbackIntentSerial ||
+          seekSerial != _seekSerial ||
+          audioPlayer.processingState != ProcessingState.ready) {
+        return;
+      }
+      final currentPosition = audioPlayer.position;
+      if (duration > Duration.zero &&
+          duration - currentPosition <= const Duration(milliseconds: 220)) {
+        unawaited(_handleCompleted());
+      }
+    });
   }
 
   // 换源会把引擎位置重置到零。取源期间收到的定位优先于操作开始时的快照。

@@ -326,14 +326,15 @@ class PlaybackGuard extends ChangeNotifier {
   /// 播放闸门：给定来源与当前路由，裁决是否允许出声。
   ///
   /// 这是全应用唯一判断「现在能不能播放」的函数（I5）。
-  PlayDecision decide(PlayOrigin origin, AudioRouteSnapshot route) {
-    final decision = _decide(origin, route);
-    debugPrint(
-      '[KA Music][gate] decide(${origin.name}, ${route.short}) '
-      '-> ${decision.name} (focus=$_focus, lastPause=$_lastPause)',
-    );
-    return decision;
-  }
+  ///
+  /// **纯判定，不打印**：历史实现在此处无条件 `debugPrint`，而
+  /// `PlayerController._canHandleCompletion` 曾在位置流每个 tick（约 200ms）
+  /// 被短路评估，导致播放期间每秒 4~5 条重复 `decide(...) -> allow` 日志，
+  /// 既淹没真正的诊断信息，也在音频主链路上白耗 CPU 与日志 IO。
+  /// 决策日志改由真正消费裁决并执行/放弃动作的调用点输出
+  /// （见 `PlayerController` 的起播、外部唤起、曲终顺播分支）。
+  PlayDecision decide(PlayOrigin origin, AudioRouteSnapshot route) =>
+      _decide(origin, route);
 
   PlayDecision _decide(PlayOrigin origin, AudioRouteSnapshot route) {
     if (origin == PlayOrigin.userTap) {

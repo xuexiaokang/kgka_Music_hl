@@ -73,9 +73,6 @@ class CarCassetteView(context: Context) : View(context) {
         style = Paint.Style.STROKE
         strokeWidth = 8f
     }
-    private val pEdgeInner = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val pShadow = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val pEdgeOuter = Paint(Paint.ANTI_ALIAS_FLAG)
     private val pWash = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0x50FFF8EF.toInt()
         style = Paint.Style.FILL
@@ -84,6 +81,7 @@ class CarCassetteView(context: Context) : View(context) {
     private val srcRect = Rect()
     private val dstRect = RectF()
     private val texRect = RectF()
+    private val spriteRect = RectF()
     private val tmpRect = RectF()
     private val winRect = RectF()
     private val clipRect = RectF()
@@ -189,6 +187,52 @@ class CarCassetteView(context: Context) : View(context) {
             val hubLeft: Bitmap?,
             val hubRight: Bitmap?,
         )
+
+        /**
+         * 预烘焙的径向渐变精灵（进程级懒加载，256×256 ARGB_8888）。
+         *
+         * 旧实现在 onDraw 内每帧为 2 个卷盘投影、2 个卷缘内阴影、2 个卷缘外坡
+         * 各执行一次 `RadialGradient(...).createShader(...)`：15Hz 刷新下每秒
+         * 约 90 个原生 Shader 对象在主线程构造并交给 GC。改为一次性把渐变
+         * 光栅成固定分辨率贴图，onDraw 只做 `drawBitmap` 缩放采样——渐变求值
+         * 由 GPU 纹理采样完成，主线程只保留矩形数学与少量 draw call。
+         *
+         * 三张精灵与原来 `drawCircle(shader)` 的渐变参数逐项一致：
+         * 圆心=贴图中心，半径=半边长，绘制时映射到各自目标外接正方形。
+         */
+        private const val SPRITE_SIZE = 256
+
+        private val shadowSprite: Bitmap by lazy {
+            radialSprite(
+                intArrayOf(0x00000000, 0x00000000, 0x4D000000, 0x33000000),
+                floatArrayOf(0f, 0.80f, 0.94f, 1f),
+            )
+        }
+        private val edgeInnerSprite: Bitmap by lazy {
+            radialSprite(
+                intArrayOf(0x00000000, 0x00000000, 0x33000000),
+                floatArrayOf(0f, 0.965f, 1f),
+            )
+        }
+        private val edgeOuterSprite: Bitmap by lazy {
+            radialSprite(
+                intArrayOf(0x00000000, 0x00000000, 0x38000000, 0x00000000),
+                floatArrayOf(0f, 0.90f, 0.94f, 1f),
+            )
+        }
+
+        private fun radialSprite(colors: IntArray, stops: FloatArray): Bitmap {
+            val size = SPRITE_SIZE
+            val half = size / 2f
+            val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            paint.shader = RadialGradient(
+                half, half, half, colors, stops, Shader.TileMode.CLAMP,
+            )
+            canvas.drawCircle(half, half, half, paint)
+            return bitmap
+        }
     }
 
     fun setAlbumArt(bmp: Bitmap?) {
@@ -455,13 +499,9 @@ class CarCassetteView(context: Context) : View(context) {
     private fun drawReelShadow(canvas: Canvas, cx: Float, cy: Float, radius: Float) {
         if (radius <= 0f) return
         val off = radius * SHADOW_DROP
-        pShadow.shader = RadialGradient(
-            cx, cy + off, radius,
-            intArrayOf(0x00000000, 0x00000000, 0x4D000000, 0x33000000),
-            floatArrayOf(0f, 0.80f, 0.94f, 1f),
-            Shader.TileMode.CLAMP
-        )
-        canvas.drawCircle(cx, cy + off, radius, pShadow)
+        val oy = cy + off
+        spriteRect.set(cx - radius, oy - radius, cx + radius, oy + radius)
+        canvas.drawBitmap(shadowSprite, null, spriteRect, pBitmap)
     }
 
     private fun drawReel(
@@ -477,26 +517,17 @@ class CarCassetteView(context: Context) : View(context) {
         texRect.set(-TEX_HALF, -TEX_HALF, TEX_HALF, TEX_HALF)
         canvas.drawBitmap(tex, null, texRect, pBitmap)
         canvas.restore()
-        // 卷缘内侧渐变：贴图边缘向内轻微压暗，柔化棕→缘过渡
-        pEdgeInner.shader = RadialGradient(
-            cx, cy, radius,
-            intArrayOf(0x00000000, 0x00000000, 0x33000000),
-            floatArrayOf(0f, 0.965f, 1f),
-            Shader.TileMode.CLAMP
-        )
-        canvas.drawCircle(cx, cy, radius, pEdgeInner)
+        // 卷缘内侧渐变：贴图边缘向内轻微压暗，柔化棕→缘过渡（预烘焙精灵，GPU 采样）
+        spriteRect.set(cx - radius, cy - radius, cx + radius, cy + radius)
+        canvas.drawBitmap(edgeInnerSprite, null, spriteRect, pBitmap)
         // 卷缘细暗线（在旋转系外画，圆与角度无关）
         canvas.save()
         canvas.translate(cx, cy)
         canvas.drawCircle(0f, 0f, radius, pEdge)
         canvas.restore()
-        // 卷缘外侧长渐变坡：从卷缘缓慢融入背景，避免生硬分割
-        pEdgeOuter.shader = RadialGradient(
-            cx, cy, radius + 24f,
-            intArrayOf(0x00000000, 0x00000000, 0x38000000, 0x00000000),
-            floatArrayOf(0f, 0.90f, 0.94f, 1f),
-            Shader.TileMode.CLAMP
-        )
-        canvas.drawCircle(cx, cy, radius + 24f, pEdgeOuter)
+        // 卷缘外侧长渐变坡：从卷缘缓慢融入背景，避免生硬分割（预烘焙精灵，GPU 采样）
+        val outer = radius + 24f
+        spriteRect.set(cx - outer, cy - outer, cx + outer, cy + outer)
+        canvas.drawBitmap(edgeOuterSprite, null, spriteRect, pBitmap)
     }
 }

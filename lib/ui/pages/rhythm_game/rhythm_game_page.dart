@@ -1014,6 +1014,34 @@ class _RhythmGamePainter extends CustomPainter {
 
   static final Float32List _defaultSpectrum = Float32List(24);
 
+  // 稳态 24 段频谱柱颜色（青 → 品红）预先算好，避免每帧 24 次 Color.lerp 分配。
+  static final List<Color> _normalBarColors = List<Color>.generate(
+    24,
+    (i) => Color.lerp(
+      const Color(0xFF00FFCC),
+      const Color(0xFFFF007F),
+      i / 24,
+    )!,
+  );
+
+  // Fever 态 360° 色相环颜色查表：原实现每帧 24 次 HSVColor.fromAHSV 构造与
+  // 换算（60fps 下 1440 次/秒）。色相按 time 连续推进，按整度查表视觉一致。
+  static final List<Color> _feverHueTable = List<Color>.generate(
+    360,
+    (h) => HSVColor.fromAHSV(1.0, h.toDouble(), 0.9, 1.0).toColor(),
+  );
+
+  // Hold 光束渐变：制造一次单位矩形 Shader，绘制时用 canvas 变换缩放，
+  // 替代每个 Hold 音符每帧新建 LinearGradient + createShader 的 CPU 开销。
+  static final Shader _holdBeamShader = LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: [
+      const Color(0xFF00FFCC).withValues(alpha: 0.8),
+      const Color(0xFF7000FF).withValues(alpha: 0.5),
+    ],
+  ).createShader(const Rect.fromLTWH(0, 0, 1, 1));
+
   @override
   void paint(Canvas canvas, Size size) {
     final gameTimeMs = _gameTimeMs();
@@ -1059,13 +1087,10 @@ class _RhythmGamePainter extends CustomPainter {
 
       final Color color;
       if (isFeverActive) {
-        color = HSVColor.fromAHSV(1.0, (i * 15 + gameTimeMs * 0.4) % 360, 0.9, 1.0).toColor();
+        final hue = ((i * 15 + gameTimeMs * 0.4) % 360).toInt();
+        color = _feverHueTable[hue];
       } else {
-        color = Color.lerp(
-          const Color(0xFF00FFCC),
-          const Color(0xFFFF007F),
-          i / barCount,
-        )!;
+        color = _normalBarColors[i];
       }
 
       _spectrumBarPaint.color = color.withValues(alpha: isFeverActive ? 0.55 : 0.30);
@@ -1107,16 +1132,15 @@ class _RhythmGamePainter extends CustomPainter {
             height: beamHeight,
           );
 
-          _holdBeamPaint.shader = LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              const Color(0xFF00FFCC).withValues(alpha: 0.8),
-              const Color(0xFF7000FF).withValues(alpha: 0.5),
-            ],
-          ).createShader(beamRect);
-
-          canvas.drawRRect(RRect.fromRectAndRadius(beamRect, const Radius.circular(AppRadius.xs)), _holdBeamPaint);
+          _holdBeamPaint.shader = _holdBeamShader;
+          canvas.save();
+          canvas.clipRRect(
+            RRect.fromRectAndRadius(beamRect, const Radius.circular(AppRadius.xs)),
+          );
+          canvas.translate(beamRect.left, beamRect.top);
+          canvas.scale(beamRect.width, beamRect.height);
+          canvas.drawRect(const Rect.fromLTWH(0, 0, 1, 1), _holdBeamPaint);
+          canvas.restore();
         }
       }
 
