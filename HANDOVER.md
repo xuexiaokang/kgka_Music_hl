@@ -1762,3 +1762,21 @@ flutter analyze --no-fatal-infos --no-fatal-warnings
 - 保留：其余歌词相关改动（续八十七不回退续七十九～八十五）。
 - 验证与产物：`CarCassetteView.kt` 及 5 张底图与 `512ee69^` 逐字节一致；重新构建 `scriptsuild-android.bat` exit 0（Gradle 16.3s），APK **33,007,033 B（31.5MB）**、md5 `6ce503a34bf8882f837871afc7a029a1`、sha256 `6c624b056fe031c7c83787a3a96b1ce86417d09e756706b445ffd49a86971e2a`——与续八十五（磁带改动前）的包**逐字节相同**，证明回退彻底；versionName `2026.12.01` / versionCode `20291`，正式证书 `76a87e47…c750`；`pubspec.lock` 已还原。
 - 状态：已提交并推送（`5a3b25a`），**未发版**；发版仍须升到 `2026.12.02+20292`。
+
+**2026-12-29 续八十八：合并上游 4.1.0（00d408b，未发版）**
+
+- 触发：用户要求「检查上游是否有更新，拉取」。
+- 规模：上游 `upstream/master` 自 `f806c16` 新增 60 个提交（`00d408b publish：4.1.0`），差异 438 个文件 / +55,090 −24,811；合并提交 `61fac7b` 变更 256 个文件。
+- 上游主要新功能：搜索「歌手 / 歌单」类型、首页场景音乐 / 热门歌手 / 歌单广场、全部歌手页、歌单与专辑评论入口、歌曲详情成绩单 / 相似歌曲、播放页「更多」菜单重做、外观设置（切歌封面过渡 / 播放器背景模糊）、设置页分区卡片改版、`AppUpdateService`；播放引擎拆分为 `PlaybackQueue` / `QueueStep` 排序器、下一首预缓冲代理 `NextTrackPrebufferClaim`、Android 顺播复用预缓冲、`_decideQuality` 自适应降档、`PlayOrigin` / `PlaybackGuard`、`PlaybackTrackState`；Android 通知栏收起 / 展开布局（流体云与锁屏媒控）。
+- 冲突解决要点：
+  1. `player_controller.dart` 19 处冲突：采用上游预缓冲 `_prebuffer.claim` / `_resolvePlayUrl(plannedQuality:)` / `_beginSourceChange` / `PlayOrigin` 链路；保留 fork AGC 响度均衡全链路（`volumeNormalizationEnabled` 门控 `_warmLoudnessMetadata` / `_settlePreviousTrackRms`）、自动恢复（`_scheduleRecovery` / `_recoverReload` / `_updateStallWatchdog`）、`playCurrentSongNext()` 改用上游 `pending` 机制。
+  2. `player_page.dart`：恢复 `_syncDismissStateFromTransition`、`CommentPage(subject: CommentSubject.song(s))`、重排海报区括号；车机分支加 `final isCarLayout = landscape && ThemeController.instance.carModeEnabled && CarPlayerService.isSupported;`。
+  3. `car_player_service.dart`：加 `import 'dart:io';` 与 `static bool get isSupported => !kIsWeb && Platform.isAndroid;`，桌面 / 测试环境回退 Flutter 横屏车机布局。
+  4. `theme_controller.dart` / `app_config.dart` / `settings_page.dart`：以上游 4.1.0 为基座重建后移植 fork 定制（`autoFullscreenOnStart`、背景预缓存、`libraryTtl` / `validateCustomBaseUrl`、音量均衡「增益策略 / 目标响度 / `_AgcLiveTile` / 固定增益」、桌面歌词 macOS/Android 分支、`const AboutPage()`），消除合并拼接造成的大面积错位；`appearance_settings_page.dart` 车机模式区补回「启动即进全屏播放」。
+  5. 依赖与资源：`pubspec.yaml` 补回 `connectivity_plus: ^7.3.1`，移除无引用的 `liquid_glass_easy` 及 `lib/assets/logo.png` 声明；`lib/assets/logo_app.png` 重编码为 256×256（50,430 B，满足 `performance_hotpath_test` 预算）；`test/playlist_album_comments_test.dart` 的 `albumSongs` 补 `fetchAll` 参数。
+- 合并回归修复：
+  - `next_track_prebuffer_test` 用例 5（连续三次 `next()` 期望末曲 `H_D` 实得 `H_B`）：根因为 `_playStep` 中 `await _settlePreviousTrackRms()` 在 `_order.select(step)` 之前让出执行权，导致并发 `next()` 读到同一 `selected`。改为 `unawaited(_settlePreviousTrackRms())`，并在其首个 `await` 前捕获上一曲上下文（`known / source / durationSec`）。
+  - 构建失败 `PlaybackShadeNotification.kt`：`Unresolved reference ic_launcher_monochrome / setContentIntent` — 上游新文件引用的单色图标在 fork `1c1c360` 更名时被删；从 `upstream/master` 经 `git lfs smudge` 取回真实 PNG（1359 B）入库，修复提交 `20d6648`。
+- 验证：`flutter analyze` 0 error（11 条既有 info/warning）；测试 1008 通过 / 11 skip；Windows 下 `flutter_tester` 运行约 4 个用例后稳定崩溃（上游原版 worktree 同样表现），将崩溃文件拆批 + 单用例复跑全部通过：`download_page_test` / `player_queue_locate_test` / `artist_albums_page_test` / `search_types_test` / `playlist_playback_order_test` / `pinyin_sort_test` / `font_theme_test` 7 个文件单独全过，`player_interaction_test` 全部用例（53 个分批 3 个一组 + 11 个单跑）均通过。
+- 产物：`scripts\build-android.bat` exit 0（Gradle 约 136s）；APK **55,661,991 B（53.1MB）**，md5 `0e58aee9cd30ccd9680d55dda7cf65c2`，sha256 `7921ded6f7286e996c68585961fc3a35d5fe9ebab58a9ee423e33ca12236f7e2`，versionName `2026.12.01` / versionCode `20291`，正式证书 `76a87e47…c750`。
+- 状态：合并提交 `61fac7b`、图标修复 `20d6648` 已推送 `origin/master`；文档补充（`update.md` / `HANDOVER.md`）随后提交，**未发版**；下次发版须升到 `2026.12.02+20292`。
