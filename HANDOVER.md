@@ -1809,3 +1809,17 @@ flutter analyze --no-fatal-infos --no-fatal-warnings
 - 线上验证：`GET /releases/latest` = `v2026.12.02` ✅；`/releases?per_page=3` 依次 `v2026.12.02` / `v2026.12.01` / `v2026.11.29`（旧版保留）；`/git/ref/tags/v2026.12.02` 为 annotated object（type=tag）指向 commit `1b848cf`。
 - 装包验证（MuMu 实例 0）：覆盖安装后 `dumpsys package` versionCode 20292 / versionName 2026.12.02；冷启动自动续播《求佛》`start-attempt=1 stable`，`decide(` 日志计数 0，无 FATAL / AndroidRuntime / E/flutter；截图 `p3.png`。
 - 状态：**已发版**（本地 `1b848cf` = origin/master = 远端 tag `v2026.12.02` = latest Release）。`pubspec.lock` 构建后已还原；工作区仅余未跟踪调试截图与构建日志。
+- 注：本条 v2026.12.02+20292 因 versionName 未按发布日期命名，已于续九十一更正为 **v2026.12.30+20292**；v2026.12.02 的 Release 与 tag 已删除。
+
+---
+
+**2026-12-30 续九十一（版本日期更正 + 线上清理旧版）：v2026.12.30+20292 为唯一在架版本**
+
+- 触发：用户指出「版本是以发布日期更新的，所以应该是 v2026.12.30；清理线上其他旧版」。
+- 变更：`pubspec.yaml` / `app_config.dart` versionName 由 2026.12.02 → **2026.12.30**（versionCode 仍 20292）；`update.md` 段标题 `## v2026.12.02` → `## v2026.12.30`；提交 `289d291` 已推 origin/master。
+- 重建与发布：`scripts\build-android.bat` exit 0（Gradle 约 129s）；APK 55,663,219 B（53.1MB），md5 `43d28817001c69851ee5cd0e60738b2d`，sha256 `1d8838f01b8e9f703f5919c4860bcfa786a591dfaeac455b313fbbc51c048b52`；aapt2 = versionCode 20292 / versionName 2026.12.30；正式证书 `76a87e47…c750`。
+- 线上发布：annotated tag object `c6315df` → tag `v2026.12.30` → Release id `502699983`，名称 `v2026.12.30+20292 · 合并上游 4.1.0、歌词清晰化与资源占用优化`，正文 2921 字符取自 update.md 该段，资产 `jiujiu-music-v2026.12.30-20292.apk`（55,663,219 B，state=uploaded）。
+- 清理旧版（在新 Release 资产校验通过后执行）：删除 Release 与 tag 共 5 个 —— `v2026.12.02`(502685102)、`v2026.12.01`(464527902)、`v2026.11.29`(462095669)、`v2026.11.23`(455047902)、`v2026.11.22`(454421392)，DELETE 均 204。
+- 最终线上状态：`/releases` 仅 1 个 `v2026.12.30`（资产 uploaded，55,663,219 B）；`/tags` 仅 `['v2026.12.30']`；`/releases/latest` = `v2026.12.30` ✅。
+- 模拟器验证（MuMu 实例 0）：覆盖安装后 `dumpsys package` = versionCode 20292 / versionName 2026.12.30；冷启动自动续播 `start-attempt=1 stable`，`decide(` 计数 0，无 FATAL / AndroidRuntime / E/flutter；截图 `p4.png`。
+- 状态：**已发版**（本地 `289d291` = origin/master = 远端 tag `v2026.12.30` = latest Release；线上只保留本版）。`pubspec.lock` 构建后已还原。
