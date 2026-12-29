@@ -4,7 +4,7 @@ class AppConfig {
   const AppConfig._();
 
   static const appName = '九九音乐';
-  static const appVersion = '2026.12.02';
+  static const appVersion = '2026.12.30';
   static const appVersionCode = '20292';
 
   static const _defaultApiBaseUrl = 'https://music.api.hoilai.cn';
